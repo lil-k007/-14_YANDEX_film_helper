@@ -46,4 +46,3 @@ python -m pytest -v                # тесты без сети
 ## Документы
 
 - [Контракт API](docs/api_contract.md)
-- [График человека A](docs/plan_A.md)
