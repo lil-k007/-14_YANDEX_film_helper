@@ -105,5 +105,6 @@
 
 ## Поиск по документам (предложение для B, не реализовано)
 
-`search(query: str, top_k: int = 5) -> list[dict]` с полями `document`, `page`, `section`, `quote`.
+`search(query: str, top_k: int = 5) -> list[dict]` с полями `film_id`, `document`, `page`, `section`, `quote`.
+`film_id` связывает фрагмент с каталогом, `None` — если он не про один фильм.
 Если у описания нет страниц, заполняем `section`. Пустой список означает, что данных нет.
