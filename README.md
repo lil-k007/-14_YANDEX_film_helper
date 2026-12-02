@@ -26,4 +26,3 @@ uvicorn app.main:app --reload
 ## Документы
 
 - [Контракт API](docs/api_contract.md)
-- [График человека A](docs/plan_A.md)
