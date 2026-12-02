@@ -94,3 +94,18 @@ def test_trim_history_keeps_system_and_starts_with_user():
     trimmed = trim_history(messages)
     assert [m["role"] for m in trimmed[:2]] == ["system", "user"]
     assert sum(m["role"] == "user" for m in trimmed) == MAX_USER_TURNS
+
+
+def test_reasoning_is_not_kept_and_answer_is_stripped():
+    first = tool("search_films", "{}")
+    first["choices"][0]["message"]["reasoning_content"] = "длинные рассуждения"
+    fake = FakeCompletions(first, text("\n\nМатрица"))
+    result = run_agent_turn("найди", as_client(fake))
+    assert "reasoning_content" not in fake.calls[1]["messages"][2]
+    assert fake.calls[1]["messages"][2]["tool_calls"]
+    assert result["final_text"] == "Матрица"
+
+
+def test_blank_answer_is_an_error():
+    with pytest.raises(ValueError):
+        run_agent_turn("найди", as_client(FakeCompletions(text("\n\n"))))

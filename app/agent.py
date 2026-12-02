@@ -34,6 +34,13 @@ def _tool_result(call_id: str, content: str, *, is_error: bool = False) -> dict:
     return {"role": "tool", "tool_call_id": call_id, "content": content}
 
 
+def _without_reasoning(message: Any) -> dict:
+    """Убирает рассуждения модели: в истории они только тратят токены."""
+    if hasattr(message, "model_dump"):
+        message = message.model_dump(exclude_none=True)
+    return {key: val for key, val in message.items() if key != "reasoning_content"}
+
+
 def _execute_tool_call(call: Any, films: list[dict], dialog_id: str) -> dict:
     """Выполняет вызов. Ошибку возвращает модели, а не роняет диалог."""
     function = read_field(call, "function")
@@ -82,17 +89,16 @@ def run_agent_turn(
         message = checked_message(response)
         tool_calls = read_field(message, "tool_calls") or []
         if not tool_calls:
-            text = read_field(message, "content", "")
+            # Qwen часто начинает ответ с пустых строк
+            text = read_field(message, "content", "").strip()
+            if not text:
+                raise ValueError("Модель вернула пустой ответ")
             messages.append({"role": "assistant", "content": text})
             return {"final_text": text, "messages": messages}
         if step == max_tool_iterations or len(tool_calls) > 8:
             break
         # Каждому tool_call нужен ответ с тем же id сразу после этого сообщения
-        messages.append(
-            message.model_dump(exclude_none=True)
-            if hasattr(message, "model_dump")
-            else message
-        )
+        messages.append(_without_reasoning(message))
         messages.extend(
             _execute_tool_call(call, films, dialog_id) for call in tool_calls
         )
