@@ -1,5 +1,6 @@
 """Обёртка над вызовом модели: пишет в журнал время, токены и ошибки."""
 
+import threading
 import time
 from typing import Any
 
@@ -15,6 +16,8 @@ class LoggingCompletions:
         self._agent = agent
         self._dialog_id = dialog_id
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        # Подборщик зовёт модель из нескольких потоков сразу
+        self._lock = threading.Lock()
 
     def create(self, **kwargs: Any) -> Any:
         started = time.monotonic()
@@ -32,8 +35,9 @@ class LoggingCompletions:
         # Если API не вернул usage, в журнале будет null, а не ноль
         usage = read_field(response, "usage")
         tokens = {name: read_field(usage, name) for name in self.usage}
-        for name, value in tokens.items():
-            self.usage[name] += value or 0
+        with self._lock:
+            for name, value in tokens.items():
+                self.usage[name] += value or 0
         log_event(
             "llm_call",
             agent=self._agent,
