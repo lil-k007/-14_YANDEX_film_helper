@@ -36,6 +36,7 @@ python -m pytest -v                # тесты без сети
 | `app/tools.py` | Описание и выполнение `search_films` |
 | `app/search.py`, `app/ranking.py` | Фильтрация и сортировка в коде |
 | `app/films_data.py` | Учебный каталог, 22 фильма |
+| `app/rag.py`, `app/build_index.py` | Поиск по документам и сборка индекса |
 | `app/parser.py` | Проверка ответа модели |
 | `app/llm.py`, `app/logger.py` | Учёт токенов и журнал `logs/events.jsonl` |
 | `app/main.py` | HTTP API и история диалогов |
@@ -49,3 +50,25 @@ python -m pytest -v                # тесты без сети
 ## Документы
 
 - [Контракт API](docs/api_contract.md)
+
+## Поиск по описаниям фильмов
+
+Подборщик ищет отрывки о выбранном фильме и показывает файл и раздел.
+По умолчанию поиск идет по словам и работает без ключа. Пример запуска:
+
+```sh
+python -c "from app.rag import search; print(search('Легкая комедия про путешествия во времени', 1))"
+```
+
+Для поиска по смыслу укажите `YANDEX_API_KEY` и `YANDEX_FOLDER_ID` в
+`.env` и соберите индекс:
+
+```sh
+python -m app.build_index
+```
+
+Поставьте `RAG_MODE=yandex` в `.env` и перезапустите приложение. Индекс
+хранится в `data/rag_index.json`. Если поменяли документы, соберите его снова.
+
+- [Источники и лицензии](data/SOURCES.md)
+- [Результаты проверки поиска](docs/rag_checks.md)

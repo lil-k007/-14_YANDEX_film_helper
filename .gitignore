@@ -7,3 +7,5 @@ data/rounds/
 .DS_Store
 .pytest_cache/
 .ruff_cache/
+
+data/rag_index.json
