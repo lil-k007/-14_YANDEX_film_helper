@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Film Helper</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Film Helper</div>
+    <nav class="tabs" id="tabs">
+      <button class="tab" type="button" data-screen="chat">Чат</button>
+      <button class="tab" type="button" data-screen="company">Компания</button>
+      <button class="tab" type="button" data-screen="cards">Карточки</button>
+      <button class="tab" type="button" data-screen="result">Итог</button>
+      <button class="tab" type="button" data-screen="memory">Память</button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="screen" id="screen-chat">
+      <div class="screen-head">
+        <h1>Чат</h1>
+        <button class="ghost" type="button" id="new-dialog">Новый диалог</button>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="composer">
+        <input id="chat-input" type="text" placeholder="Посоветуй комедию или: Запомни: Аня — любит комедии" autocomplete="off">
+        <button class="primary" type="button" id="chat-send">Отправить</button>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-company" hidden>
+      <div class="screen-head">
+        <h1>Компания</h1>
+      </div>
+      <ul class="people" id="people"></ul>
+      <form class="row" id="person-form">
+        <input id="person-name" type="text" placeholder="Имя" autocomplete="off">
+        <input id="person-wishes" type="text" placeholder="Пожелания" autocomplete="off">
+        <button class="primary" type="submit">Добавить</button>
+      </form>
+      <button class="primary" type="button" id="start-match">Подобрать фильмы</button>
+    </section>
+
+    <section class="screen" id="screen-cards" hidden>
+      <div class="screen-head">
+        <h1>Карточки</h1>
+        <span class="counter" id="cards-counter"></span>
+      </div>
+      <p class="muted" id="voter-label"></p>
+      <details class="shortlists" id="shortlists-details">
+        <summary>Персональные списки участников</summary>
+        <div id="shortlists"></div>
+      </details>
+      <div class="deck" id="deck"></div>
+      <div class="rating-actions" id="rating-actions" aria-label="Оценка фильма">
+        <button class="rating-button rating-bad" type="button" data-rating="1" aria-label="Плохо">😞<span>Плохо</span></button>
+        <button class="rating-button rating-ok" type="button" data-rating="2" aria-label="Нормально">😐<span>Нормально</span></button>
+        <button class="rating-button rating-good" type="button" data-rating="3" aria-label="Хорошо">🙂<span>Хорошо</span></button>
+        <button class="rating-button rating-great" type="button" data-rating="4" aria-label="Отлично">🤩<span>Отлично</span></button>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-result" hidden>
+      <div class="screen-head">
+        <h1>Итог</h1>
+      </div>
+      <div id="result-body"></div>
+      <button class="ghost" type="button" id="restart">Найти другие варианты</button>
+    </section>
+
+    <section class="screen" id="screen-memory" hidden>
+      <div class="screen-head">
+        <h1>Память</h1>
+      </div>
+      <ul class="memory" id="memory-list"></ul>
+    </section>
+  </main>
+
+  <div class="modal" id="confirm-modal" hidden>
+    <div class="modal-card">
+      <h2>Подтверждение</h2>
+      <p id="confirm-text"></p>
+      <div class="modal-actions">
+        <button class="reject" type="button" id="confirm-no">Нет</button>
+        <button class="accept" type="button" id="confirm-yes">Да</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

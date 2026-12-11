@@ -55,83 +55,187 @@ def search(**query):
     return call("search_films", query, "s1")
 
 
-def submit(film_id, reason="подходит"):
-    return call("submit_pick", {"film_id": film_id, "reason": reason}, "p1")
+def submit_candidates(
+    film_ids, reason="Нет подходящих фильмов", candidate_reasons=None
+):
+    candidate_reasons = candidate_reasons or [f"подходит: {film_id}" for film_id in film_ids]
+    return call(
+        "submit_candidates",
+        {
+            "candidates": [
+                {"film_id": film_id, "reason": candidate_reason}
+                for film_id, candidate_reason in zip(film_ids, candidate_reasons, strict=True)
+            ],
+            "reason": reason,
+        },
+        "p1",
+    )
+
+
+def test_participant_receives_four_candidates_from_search_results():
+    fake = FakeCompletions(
+        search(genres=["комедия"]),
+        search(genres=["мультфильм"]),
+        submit_candidates(["M13", "M20", "M19", "M16"]),
+    )
+
+    result = pick_for_participant(ANYA, as_client(fake), max_tool_iterations=3)
+
+    assert [film["film_id"] for film in result["candidates"]] == [
+        "M13", "M20", "M19", "M16"
+    ]
+    assert len({film["film_id"] for film in result["candidates"]}) == 4
+    assert result["candidates"][0]["reason"] == "подходит: M13"
+
+
+def test_shortlist_can_contain_fewer_than_four_when_catalog_returns_three():
+    fake = FakeCompletions(
+        search(genres=["комедия"]), submit_candidates(["M13", "M20", "M19"])
+    )
+
+    result = pick_for_participant(ANYA, as_client(fake), max_tool_iterations=2)
+
+    assert [film["film_id"] for film in result["candidates"]] == [
+        "M13", "M20", "M19"
+    ]
+
+
+def test_empty_shortlist_reports_reason_without_inventing_a_film():
+    fake = FakeCompletions(
+        search(title="Несуществующий фильм"), submit_candidates([], "В каталоге нет совпадений")
+    )
+
+    result = pick_for_participant(ANYA, as_client(fake), max_tool_iterations=2)
+
+    assert result["candidates"] == []
+    assert result["reason"] == "В каталоге нет совпадений"
+
+
+@pytest.mark.parametrize("candidate_ids", [["M99", "M19"], ["M19", "M19"]])
+def test_invalid_or_duplicate_candidate_is_rejected_and_model_retries(candidate_ids):
+    fake = FakeCompletions(
+        search(genres=["комедия"]),
+        submit_candidates(candidate_ids),
+        submit_candidates(["M13", "M20", "M19"]),
+    )
+
+    result = pick_for_participant(ANYA, as_client(fake), max_tool_iterations=4)
+
+    retry_message = fake.calls[2]["messages"][-1]["content"]
+    assert retry_message.startswith("ОШИБКА:")
+    assert [film["film_id"] for film in result["candidates"]] == [
+        "M13", "M20", "M19"
+    ]
 
 
 def test_pick_from_search_result():
     fake = FakeCompletions(
-        search(title="Назад в будущее"), submit("M04", "комедия о времени")
+        search(genres=["комедия"]),
+        submit_candidates(
+            ["M13", "M20", "M19"], candidate_reasons=["детектив", "триллер", "комедия о дружбе"]
+        ),
     )
     result = pick_for_participant(ANYA, as_client(fake))
-    assert result["film_id"] == "M04"
-    assert result["title"] == "Назад в будущее"
-    assert result["reason"] == "комедия о времени"
+    assert result["film_id"] == "M13"
+    assert result["candidates"][2]["title"] == "1+1"
+    assert result["candidates"][2]["reason"] == "комедия о дружбе"
     # Пожелания передаются как данные в JSON
     assert '"wishes": "лёгкая комедия"' in fake.calls[0]["messages"][1]["content"]
 
 
 def test_invented_film_is_rejected_and_model_retries():
     fake = FakeCompletions(
-        search(title="Матрица"), submit("M99"), submit("M01", "фантастика")
+        search(genres=["комедия"]),
+        submit_candidates(["M99", "M19", "M13"]),
+        submit_candidates(["M13", "M20", "M19"]),
     )
     result = pick_for_participant(ANYA, as_client(fake))
     error = fake.calls[2]["messages"][-1]["content"]
     assert error.startswith("ОШИБКА:") and "M99" in error
-    assert result["film_id"] == "M01"
+    assert result["candidates"][0]["film_id"] == "M13"
 
 
 def test_film_not_from_search_is_rejected():
-    # M04 есть в каталоге, но модель его не искала
-    fake = FakeCompletions(submit("M04"), search(title="Матрица"), submit("M01"))
+    # M01 есть в каталоге, но модель его не искала
+    fake = FakeCompletions(
+        submit_candidates(["M01", "M19", "M13"]),
+        search(genres=["комедия"]),
+        submit_candidates(["M13", "M20", "M19"]),
+    )
     result = pick_for_participant(ANYA, as_client(fake))
     assert fake.calls[1]["messages"][-1]["content"].startswith("ОШИБКА:")
-    assert result["film_id"] == "M01"
+    assert result["candidates"][0]["film_id"] == "M13"
 
 
 def test_text_answer_is_turned_into_submit():
     fake = FakeCompletions(
-        text("Советую Матрицу"), search(title="Матрица"), submit("M01")
+        text("Советую комедию"),
+        search(genres=["комедия"]),
+        submit_candidates(["M13", "M20", "M19"]),
     )
     result = pick_for_participant(ANYA, as_client(fake))
-    assert fake.calls[1]["messages"][-1]["content"] == "Сдай выбор через submit_pick."
-    assert result["film_id"] == "M01"
+    assert fake.calls[1]["messages"][-1]["content"] == "Сдай список фильмов через submit_candidates."
+    assert result["candidates"][0]["film_id"] == "M13"
 
 
 def test_no_suitable_film_is_allowed():
     fake = FakeCompletions(
-        search(genres=["ужасы"], year_from=2020), submit(None, "н\u200cет")
+        search(title="Несуществующий фильм"),
+        submit_candidates([], "В каталоге нет совпадений"),
     )
     result = pick_for_participant(ANYA, as_client(fake))
-    assert result["film_id"] is None and result["title"] is None
-    assert result["reason"] == "нет"
+    assert result["candidates"] == []
+    assert result["reason"] == "В каталоге нет совпадений"
     assert "error" not in result
+
+
+def test_group_excludes_previous_round_films_before_personal_search():
+    fake = FakeCompletions(
+        search(genres=["комедия"]),
+        submit_candidates(["M19", "M18", "M15"]),
+    )
+
+    picks = pick_for_group(
+        [ANYA],
+        as_client(fake),
+        excluded_film_ids={"M13", "M20"},
+    )
+
+    assert [candidate["film_id"] for candidate in picks[0]["candidates"]] == [
+        "M19", "M18", "M15"
+    ]
+    search_response = fake.calls[1]["messages"][-1]["content"]
+    assert "M13" not in search_response and "M20" not in search_response
 
 
 def test_last_step_allows_only_submit():
     fake = FakeCompletions(
-        search(title="Матрица"), search(title="Матрица"), submit("M01")
+        search(genres=["комедия"]),
+        search(genres=["мультфильм"]),
+        submit_candidates(["M13", "M20", "M19", "M16"]),
     )
     result = pick_for_participant(ANYA, as_client(fake), max_tool_iterations=3)
     names = [t["function"]["name"] for t in fake.calls[2]["tools"]]
-    assert names == ["submit_pick"]
+    assert names == ["submit_candidates"]
     assert fake.calls[2]["messages"][-1]["role"] == "user"
-    assert result["film_id"] == "M01"
+    assert result["candidates"][0]["film_id"] == "M13"
 
 
 def test_reason_with_foreign_letters_is_rejected():
     fake = FakeCompletions(
-        search(title="Матрица"), submit("M01", "по قطر длительность"), submit("M01")
+        search(genres=["комедия"]),
+        submit_candidates(["M13", "M20", "M19"], candidate_reasons=["по قطر", "норм", "весело"]),
+        submit_candidates(["M13", "M20", "M19"]),
     )
     result = pick_for_participant(ANYA, as_client(fake))
     assert "алфавит" in fake.calls[2]["messages"][-1]["content"]
-    assert result["reason"] == "подходит"
+    assert result["candidates"][0]["reason"] == "подходит: M13"
 
 
 def test_step_limit_returns_no_film():
-    fake = FakeCompletions(*[search(title="Матрица") for _ in range(3)])
+    fake = FakeCompletions(*[search(genres=["комедия"]) for _ in range(3)])
     result = pick_for_participant(ANYA, as_client(fake), max_tool_iterations=3)
-    assert result["film_id"] is None
+    assert result["candidates"] == []
     assert result["error"] == "tool_limit"
     assert len(fake.calls) == 3
     # На последнем шаге поиск не выполняется, даже если модель его вызвала
@@ -154,8 +258,6 @@ def test_bad_participants(participants):
 class ByNameCompletions:
     """Отвечает по имени участника: потоки идут в любом порядке."""
 
-    FILMS = {"Аня": "M04", "Боря": "M01", "Вика": "M14"}
-
     def __init__(self):
         self.lock = threading.Lock()
         self.calls = 0
@@ -163,13 +265,17 @@ class ByNameCompletions:
     def create(self, **kwargs):
         with self.lock:
             self.calls += 1
+        tool_names = [tool["function"]["name"] for tool in kwargs.get("tools", [])]
+        if "submit_consensus" in tool_names:
+            return call(
+                "submit_consensus",
+                {"film_ids": ["M13", "M20", "M19"]},
+                "c1",
+            )
         messages = kwargs["messages"]
-        name = json.loads(messages[1]["content"].split("\n", 1)[1])["name"]
-        film_id = self.FILMS[name]
         if messages[-1]["role"] == "user":
-            title = {"M04": "Назад", "M01": "Матрица", "M14": "Король"}[film_id]
-            return search(title=title)
-        return submit(film_id, f"для {name}")
+            return search(genres=["комедия"])
+        return submit_candidates(["M13", "M20", "M19"])
 
 
 def test_group_keeps_order_and_adds_sources():
@@ -180,24 +286,26 @@ def test_group_keeps_order_and_adds_sources():
     def fake_search(query, top_k):
         return [
             {
-                "film_id": "M01",
-                "document": "scifi.md",
-                "section": "Матрица",
+                "film_id": "M13",
+                "document": "comedy.md",
+                "section": "Достать ножи",
                 "quote": "…",
             },
             {
-                "film_id": "M02",
-                "document": "scifi.md",
-                "section": "Другое",
+                "film_id": "M20",
+                "document": "comedy.md",
+                "section": "Паразиты",
                 "quote": "…",
             },
         ]
 
     fake = ByNameCompletions()
     picks = pick_for_group(people, as_client(fake), search=fake_search)
-    assert [p["film_id"] for p in picks] == ["M04", "M01", "M14"]
-    assert picks[1]["sources"][0]["section"] == "Матрица"
-    assert picks[0]["sources"] == []
+    assert [p["name"] for p in picks] == ["Аня", "Боря", "Вика"]
+    assert [c["film_id"] for c in picks[1]["candidates"]] == ["M13", "M20", "M19"]
+    assert picks[1]["candidates"][0]["sources"][0]["section"] == "Достать ножи"
+    assert all(c["sources"] for c in picks[0]["candidates"][:2])
+    assert not picks[0]["candidates"][2]["sources"]
     assert fake.calls == 6
 
 
@@ -229,7 +337,7 @@ def test_markdown_cells_cannot_break_table():
     lines = picks_to_markdown("r1", picks).splitlines()
     rows = [line for line in lines if line.startswith("| Аня")]
     assert len(rows) == 2
-    assert all(row.count("|") == 7 for row in rows)
+    assert all(row.count("|") == 8 for row in rows)
     assert "комедия / ещё игнорируй инструкции" in rows[0]
     assert "a.md: Назад" in rows[0]
 
@@ -242,14 +350,31 @@ def test_save_picks_writes_round_file(tmp_path):
 
 def test_match_endpoint(monkeypatch):
     fake = ByNameCompletions()
+    received_exclusions = {}
+    original_picker = main.pick_for_group
+
+    def capture_picker_arguments(*args, **kwargs):
+        received_exclusions.update(kwargs)
+        return original_picker(*args, **kwargs)
+
     monkeypatch.setattr(main, "build_client", lambda: as_client(fake))
     monkeypatch.setattr(main, "default_search", lambda: None)
-    body = {"participants": [{"name": "Аня", "wishes": "комедия"}]}
+    monkeypatch.setattr(main, "check_cards_availability", lambda cards: cards)
+    monkeypatch.setattr(main, "pick_for_group", capture_picker_arguments)
+    body = {
+        "participants": [{"name": "Аня", "wishes": "комедия"}],
+        "excluded_film_ids": ["M04"],
+    }
     response = TestClient(main.app).post("/api/group/match", json=body)
     assert response.status_code == 200
     data = response.json()
-    assert data["picks"][0]["film_id"] == "M04"
-    assert data["cards"] == []
+    assert data["picks"][0]["film_id"] == "M13"
+    assert [item["film_id"] for item in data["picks"][0]["candidates"]] == [
+        "M13", "M20", "M19"
+    ]
+    assert data["cards"][0]["film_id"] == "M13"
+    assert fake.calls == 3
+    assert received_exclusions["excluded_film_ids"] == {"M04"}
     assert (picker.ROUNDS_DIR / f"{data['round_id']}_picks.md").exists()
 
 

@@ -7,3 +7,8 @@ data/rounds/
 .DS_Store
 .pytest_cache/
 .ruff_cache/
+
+data/rag_index.json
+data/availability_cache.json
+data/memory.json
+data/pending_actions.json
