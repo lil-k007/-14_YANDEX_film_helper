@@ -117,3 +117,7 @@ Task 3 завершён по TDD: добавлены CRUD API компаний, 
 
 
 План обновлён в корневом `План_компании_и_сессии.md`; API-контракт дополнен DELETE-маршрутом. Код, контракт и тесты отправлены в `origin/agents` коммитом `dd6702c` (`Add company participant deletion`); личные журналы остаются локальными.
+
+### Разнос изменений по существующим веткам — 13.12.2026
+
+Пользователь остановил создание новых веток и уточнил, что нужны существующие. После `git fetch origin` фактические имена удалённых веток оказались `frontend` и `agents` (веток с точными именами `front` и `agent` на origin нет). В `frontend` отправлен commit `18a79f1` с `frontend/app.js`, `frontend/index.html`, `frontend/styles.css`. Backend/agent-код уже был полностью в `agents`; все оставшиеся созданные проектные заметки и обновлённый HANDOFF отправлены туда commit `f0c25fb`. Исключены `.env`, `data/companies.json` и `logs/`. Полный набор перед публикацией: 133 passed; `compileall`, `node --check`, `git diff --check` прошли. Обе ветки проверены: локальная HEAD совпадает с origin.
