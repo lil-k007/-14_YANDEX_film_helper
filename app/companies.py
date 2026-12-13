@@ -98,6 +98,26 @@ def update_participant(
         return participant
 
 
+def delete_participant(company_id: str, participant_id: str) -> dict:
+    """Удаляет профиль участника только из выбранной компании."""
+    with _lock:
+        companies = _read_unlocked()
+        company = _find_company(companies, company_id)
+        participant = next(
+            (
+                item
+                for item in company["participants"]
+                if item["participant_id"] == participant_id
+            ),
+            None,
+        )
+        if participant is None:
+            raise KeyError("Участник не найден")
+        company["participants"].remove(participant)
+        _write_unlocked(companies)
+        return participant
+
+
 def _required_text(value: str, limit: int, label: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{label}: ожидается текст")

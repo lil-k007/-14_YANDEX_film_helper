@@ -221,8 +221,14 @@ function renderPeople() {
     edit.type = "button";
     edit.textContent = "Изменить";
     edit.addEventListener("click", () => editPerson(person));
+    const remove = document.createElement("button");
+    remove.className = "ghost danger";
+    remove.type = "button";
+    remove.textContent = "Удалить";
+    remove.addEventListener("click", () => deletePerson(person, remove));
     item.appendChild(details);
     item.appendChild(edit);
+    item.appendChild(remove);
     list.appendChild(item);
   });
 }
@@ -424,6 +430,33 @@ async function editPerson(person) {
     showError();
   } catch (error) {
     showError("Не удалось изменить профиль участника: " + error.message);
+  }
+}
+
+async function deletePerson(person, button) {
+  if (state.roundId) {
+    showError("Начните новую сессию перед изменением состава участников.");
+    return;
+  }
+  const confirmed = window.confirm(
+    `Удалить участника «${person.name}» и его предпочтения из этой компании?`
+  );
+  if (!confirmed) {
+    return;
+  }
+  button.disabled = true;
+  try {
+    await apiJSON(
+      "/api/companies/" + encodeURIComponent(state.companyId) +
+        "/participants/" + encodeURIComponent(person.participant_id),
+      "DELETE"
+    );
+    await loadCompanies(state.companyId);
+    showError();
+  } catch (error) {
+    showError("Не удалось удалить участника: " + error.message);
+  } finally {
+    button.disabled = false;
   }
 }
 

@@ -65,6 +65,30 @@ def test_duplicate_participant_name_inside_one_company_is_rejected(company_file)
         companies.add_participant(company["company_id"], " аНя ", "Драма")
 
 
+def test_delete_participant_removes_its_profile_only_from_selected_company(company_file):
+    first = companies.create_company("Первая компания")
+    second = companies.create_company("Вторая компания")
+    first_person = companies.add_participant(first["company_id"], "Аня", "Комедия")
+    second_person = companies.add_participant(second["company_id"], "Аня", "Фантастика")
+    companies.add_participant(first["company_id"], "Борис", "Детективы")
+
+    deleted = companies.delete_participant(
+        first["company_id"], first_person["participant_id"]
+    )
+
+    assert deleted == first_person
+    saved = companies.list_companies()
+    assert [person["name"] for person in saved[0]["participants"]] == ["Борис"]
+    assert saved[1]["participants"] == [second_person]
+
+
+def test_delete_unknown_participant_raises_key_error(company_file):
+    company = companies.create_company("Компания")
+
+    with pytest.raises(KeyError, match="Участник не найден"):
+        companies.delete_participant(company["company_id"], "f" * 32)
+
+
 def test_unknown_company_or_participant_raises_key_error(company_file):
     company = companies.create_company("Компания")
     with pytest.raises(KeyError):
@@ -219,6 +243,28 @@ def test_company_api_creates_lists_and_edits_profiles(company_file):
     saved = client.get("/api/companies").json()[0]
     assert saved["name"] == "Друзья"
     assert saved["participants"][0]["wishes"] == "Фантастика"
+
+
+def test_company_api_deletes_participant_and_its_preferences(company_file):
+    client = TestClient(main.app)
+    company = companies.create_company("Друзья")
+    participant = companies.add_participant(
+        company["company_id"], "Аня", "Лёгкая комедия"
+    )
+
+    response = client.delete(
+        f"/api/companies/{company['company_id']}/participants/"
+        f"{participant['participant_id']}"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == participant
+    assert client.get("/api/companies").json()[0]["participants"] == []
+    missing = client.delete(
+        f"/api/companies/{company['company_id']}/participants/"
+        f"{participant['participant_id']}"
+    )
+    assert missing.status_code == 404
 
 
 def test_company_api_returns_not_found_and_validation_errors(company_file):
