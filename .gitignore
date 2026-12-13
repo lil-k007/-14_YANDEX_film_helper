@@ -12,3 +12,7 @@ data/rag_index.json
 data/availability_cache.json
 data/memory.json
 data/pending_actions.json
+data/companies.json
+
+# Временный файл атомарной записи компаний
+data/companies.tmp

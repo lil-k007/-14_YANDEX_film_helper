@@ -216,11 +216,81 @@ input {
   font-size: 14px;
 }
 
+select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.company-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  margin: 14px 0;
+}
+
+.participant-head {
+  margin: 22px 0 12px;
+}
+
+.participant-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.add-person {
+  font-weight: 600;
+}
+
+.person-details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.person-wishes {
+  overflow-wrap: anywhere;
+}
+
+.app-error {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--reject);
+  border-radius: 8px;
+  color: var(--reject);
+  background: var(--panel);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .row {
   display: flex;
   gap: 8px;
   margin-top: 12px;
   flex-wrap: wrap;
+}
+
+#person-form[hidden],
+#rating-actions[hidden] {
+  display: none;
 }
 
 .row input {
@@ -448,6 +518,26 @@ input {
 }
 
 @media (max-width: 520px) {
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .company-tools,
+  .person {
+    align-items: flex-start;
+  }
+
+  .person {
+    flex-wrap: wrap;
+  }
+
+  .person-details {
+    flex-basis: calc(100% - 32px);
+  }
+
   main {
     padding: 12px;
   }

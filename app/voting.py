@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from pathlib import Path
 
 from app import picker
 
 _lock = threading.Lock()
+_ROUND_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
 def _state_path(round_id: str, directory: Path | None = None) -> Path:
@@ -22,6 +24,7 @@ def create_round(
     cards: list[dict],
     *,
     excluded_film_ids: list[str] | None = None,
+    company_id: str | None = None,
     directory: Path | None = None,
 ) -> None:
     """Сохраняет список участников и карточек для последующих голосов."""
@@ -33,12 +36,34 @@ def create_round(
         "ratings": {},
         "status": "rating" if cards else "empty",
     }
+    if company_id is not None:
+        state["company_id"] = company_id
     path = _state_path(round_id, directory)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     with _lock:
         temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
+
+
+def delete_round(round_id: str, *, directory: Path | None = None) -> bool:
+    """Удаляет только переданный незавершённый раунд и его shortlist."""
+    if not isinstance(round_id, str) or not _ROUND_ID_RE.fullmatch(round_id):
+        raise ValueError("Некорректный round_id")
+    state_path = _state_path(round_id, directory)
+    picks_path = state_path.with_name(f"{round_id}_picks.md")
+    with _lock:
+        if not state_path.exists():
+            if picks_path.exists():
+                picks_path.unlink()
+                return True
+            return False
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        if state.get("status") not in {"rating", "empty"}:
+            return False
+        picks_path.unlink(missing_ok=True)
+        state_path.unlink()
+        return True
 
 
 def submit_rating(

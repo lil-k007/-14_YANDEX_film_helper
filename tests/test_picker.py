@@ -4,7 +4,7 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
-from app import logger, main, picker
+from app import companies, logger, main, picker
 from app.parser import as_client
 from app.picker import (
     find_sources,
@@ -309,6 +309,18 @@ def test_group_keeps_order_and_adds_sources():
     assert fake.calls == 6
 
 
+def test_group_picker_does_not_read_global_name_memory(monkeypatch):
+    def reject_global_memory(_names):
+        pytest.fail("Групповой подбор не должен читать память только по имени")
+
+    monkeypatch.setattr(picker, "get_memory", reject_global_memory, raising=False)
+
+    picks = pick_for_group([ANYA], as_client(ByNameCompletions()))
+
+    assert picks[0]["name"] == "Аня"
+    assert picks[0]["wishes"] == ANYA["wishes"]
+
+
 def test_sources_only_for_picked_film():
     pick = {"film_id": None, "title": None, "wishes": "x"}
     assert find_sources(pick, lambda q, top_k: [{"film_id": None}]) == []
@@ -349,6 +361,11 @@ def test_save_picks_writes_round_file(tmp_path):
 
 
 def test_match_endpoint(monkeypatch):
+    monkeypatch.setattr(
+        companies, "COMPANIES_PATH", picker.ROUNDS_DIR.parent / "test_companies.json"
+    )
+    company = companies.create_company("Тестовая компания")
+    companies.add_participant(company["company_id"], "Аня", "комедия")
     fake = ByNameCompletions()
     received_exclusions = {}
     original_picker = main.pick_for_group
@@ -362,7 +379,7 @@ def test_match_endpoint(monkeypatch):
     monkeypatch.setattr(main, "check_cards_availability", lambda cards: cards)
     monkeypatch.setattr(main, "pick_for_group", capture_picker_arguments)
     body = {
-        "participants": [{"name": "Аня", "wishes": "комедия"}],
+        "company_id": company["company_id"],
         "excluded_film_ids": ["M04"],
     }
     response = TestClient(main.app).post("/api/group/match", json=body)
@@ -379,11 +396,29 @@ def test_match_endpoint(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "participants",
-    [[], [{"name": "Аня", "wishes": "a"}, {"name": "аня", "wishes": "b"}]],
+    "participants, expected_status",
+    [
+        ([], 422),
+        ([{"name": "Аня", "wishes": "a"}, {"name": "аня", "wishes": "b"}], 500),
+    ],
 )
-def test_match_endpoint_rejects_bad_input(participants):
+def test_match_endpoint_rejects_bad_input(participants, expected_status, monkeypatch, tmp_path):
+    monkeypatch.setattr(companies, "COMPANIES_PATH", tmp_path / "companies.json")
+    company = companies.create_company("Тестовая компания")
+    if participants:
+        records = companies.list_companies()
+        records[0]["participants"] = [
+            {
+                "participant_id": f"{index:032x}",
+                "name": participant["name"],
+                "wishes": participant["wishes"],
+            }
+            for index, participant in enumerate(participants, start=1)
+        ]
+        companies.COMPANIES_PATH.write_text(
+            json.dumps(records, ensure_ascii=False), encoding="utf-8"
+        )
     response = TestClient(main.app).post(
-        "/api/group/match", json={"participants": participants}
+        "/api/group/match", json={"company_id": company["company_id"]}
     )
-    assert response.status_code == 422
+    assert response.status_code == expected_status

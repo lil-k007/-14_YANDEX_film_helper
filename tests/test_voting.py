@@ -91,6 +91,53 @@ def test_empty_round_is_marked_empty():
     assert state["status"] == "empty"
 
 
+def test_round_records_company_id():
+    voting.create_round("d" * 32, ["Аня"], [], company_id="c" * 32)
+    state = json.loads((picker.ROUNDS_DIR / f"{'d' * 32}_state.json").read_text())
+    assert state["company_id"] == "c" * 32
+
+
+@pytest.mark.parametrize("cards", [[{"film_id": "M04"}], []])
+def test_delete_current_unfinished_round_and_its_shortlist_only(cards):
+    round_id = "e" * 32
+    other_id = "f" * 32
+    voting.create_round(round_id, ["Аня"], cards)
+    voting.create_round(other_id, ["Борис"], [{"film_id": "M13"}])
+    round_state = picker.ROUNDS_DIR / f"{round_id}_state.json"
+    other_state = picker.ROUNDS_DIR / f"{other_id}_state.json"
+    round_picks = picker.ROUNDS_DIR / f"{round_id}_picks.md"
+    other_picks = picker.ROUNDS_DIR / f"{other_id}_picks.md"
+    round_picks.write_text("текущий shortlist", encoding="utf-8")
+    other_picks.write_text("другая подборка", encoding="utf-8")
+
+    assert voting.delete_round(round_id) is True
+    assert not round_state.exists()
+    assert not round_picks.exists()
+    assert other_state.exists()
+    assert other_picks.read_text(encoding="utf-8") == "другая подборка"
+    assert voting.delete_round(round_id) is False
+
+
+def test_delete_round_preserves_ranked_data():
+    round_id = "9" * 32
+    voting.create_round(
+        round_id, ["Аня"], [{"film_id": "M04", "title": "Фильм", "year": 2020}]
+    )
+    voting.submit_rating(round_id, "Аня", "M04", 4)
+    state_path = picker.ROUNDS_DIR / f"{round_id}_state.json"
+    picks_path = picker.ROUNDS_DIR / f"{round_id}_picks.md"
+    picks_path.write_text("итоговый shortlist", encoding="utf-8")
+
+    assert voting.delete_round(round_id) is False
+    assert json.loads(state_path.read_text())["status"] == "ranked"
+    assert picks_path.read_text(encoding="utf-8") == "итоговый shortlist"
+
+
+def test_delete_round_rejects_ids_that_could_escape_round_directory():
+    with pytest.raises(ValueError):
+        voting.delete_round("../outside")
+
+
 def test_equal_average_prefers_more_good_ratings_before_original_order():
     round_id = "c" * 32
     voting.create_round(
