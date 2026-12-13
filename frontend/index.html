@@ -16,31 +16,49 @@
       <button class="tab" type="button" data-screen="result">Итог</button>
       <button class="tab" type="button" data-screen="memory">Память</button>
     </nav>
+    <button class="ghost" type="button" id="new-session">Начать новую сессию</button>
   </header>
 
   <main>
+    <p class="app-error" id="app-error" role="alert" hidden></p>
     <section class="screen" id="screen-chat">
       <div class="screen-head">
         <h1>Чат</h1>
-        <button class="ghost" type="button" id="new-dialog">Новый диалог</button>
       </div>
       <div class="messages" id="messages"></div>
       <div class="composer">
-        <input id="chat-input" type="text" placeholder="Посоветуй комедию" autocomplete="off">
+        <input id="chat-input" type="text" placeholder="Посоветуй комедию или: Запомни: Аня — любит комедии" autocomplete="off">
         <button class="primary" type="button" id="chat-send">Отправить</button>
       </div>
     </section>
 
     <section class="screen" id="screen-company" hidden>
       <div class="screen-head">
-        <h1>Компания</h1>
+        <h1>Компании</h1>
       </div>
-      <ul class="people" id="people"></ul>
-      <form class="row" id="person-form">
-        <input id="person-name" type="text" placeholder="Имя" autocomplete="off">
-        <input id="person-wishes" type="text" placeholder="Пожелания" autocomplete="off">
-        <button class="primary" type="submit">Добавить</button>
+      <label class="field-label" for="company-select">Активная компания</label>
+      <select id="company-select" aria-label="Активная компания"></select>
+      <form class="row" id="company-form">
+        <input id="company-name" type="text" placeholder="Название новой компании" maxlength="100" required>
+        <button class="primary" type="submit">Создать компанию</button>
       </form>
+      <div class="company-tools">
+        <p class="muted" id="company-empty-state" hidden>Создайте компанию, чтобы добавить участников.</p>
+        <button class="ghost" type="button" id="rename-company" disabled>Переименовать компанию</button>
+      </div>
+      <div class="screen-head participant-head">
+        <h2>Участники</h2>
+        <button class="primary add-person" type="button" id="add-person-toggle" disabled>+ Добавить</button>
+      </div>
+      <p class="muted" id="people-empty-state" hidden>Пока участников нет. Нажмите «+ Добавить».</p>
+      <p class="muted" id="people-limit" hidden>В компании может быть не больше 8 участников.</p>
+      <ul class="people" id="people"></ul>
+      <form class="row" id="person-form" hidden>
+        <input id="person-name" type="text" placeholder="Имя" maxlength="40" autocomplete="off" required>
+        <input id="person-wishes" type="text" placeholder="Предпочтения в кино" maxlength="500" autocomplete="off" required>
+        <button class="primary" type="submit">Сохранить участника</button>
+      </form>
+      <button class="primary" type="button" id="start-match" disabled>Подобрать фильмы</button>
     </section>
 
     <section class="screen" id="screen-cards" hidden>
@@ -48,10 +66,17 @@
         <h1>Карточки</h1>
         <span class="counter" id="cards-counter"></span>
       </div>
+      <p class="muted" id="voter-label"></p>
+      <details class="shortlists" id="shortlists-details">
+        <summary>Персональные списки участников</summary>
+        <div id="shortlists"></div>
+      </details>
       <div class="deck" id="deck"></div>
-      <div class="deck-actions">
-        <button class="reject" type="button" id="card-no">Нет</button>
-        <button class="accept" type="button" id="card-yes">Нравится</button>
+      <div class="rating-actions" id="rating-actions" aria-label="Оценка фильма">
+        <button class="rating-button rating-bad" type="button" data-rating="1" aria-label="Плохо">😞<span>Плохо</span></button>
+        <button class="rating-button rating-ok" type="button" data-rating="2" aria-label="Нормально">😐<span>Нормально</span></button>
+        <button class="rating-button rating-good" type="button" data-rating="3" aria-label="Хорошо">🙂<span>Хорошо</span></button>
+        <button class="rating-button rating-great" type="button" data-rating="4" aria-label="Отлично">🤩<span>Отлично</span></button>
       </div>
     </section>
 
@@ -60,7 +85,7 @@
         <h1>Итог</h1>
       </div>
       <div id="result-body"></div>
-      <button class="ghost" type="button" id="restart">Начать заново</button>
+      <button class="ghost" type="button" id="restart">Найти другие варианты</button>
     </section>
 
     <section class="screen" id="screen-memory" hidden>
