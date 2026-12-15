@@ -1,8 +1,10 @@
 """HTTP API приложения. Формат запросов описан в docs/api_contract.md."""
 
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 
@@ -10,8 +12,10 @@ from app.agent import run_agent_turn
 from app.config import build_client
 from app.llm import LoggingCompletions
 from app.parser import as_client
+from app.routes_memory import router as memory_router
 
 app = FastAPI(title="Film Helper")
+app.include_router(memory_router)
 
 # История живёт в памяти процесса: после перезапуска диалоги начинаются заново
 MAX_DIALOGS = 200
@@ -88,3 +92,8 @@ def chat(request: ChatRequest) -> ChatResponse:
     return ChatResponse(
         dialog_id=dialog_id, answer=result["final_text"], usage=completions.usage
     )
+
+
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+if FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

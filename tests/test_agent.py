@@ -4,7 +4,7 @@ import pytest
 
 from app import logger
 from app.agent import run_agent_turn
-from app.main import MAX_USER_TURNS, trim_history
+from main import MAX_USER_TURNS, trim_history
 from app.parser import as_client
 
 

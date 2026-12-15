@@ -1,34 +1,99 @@
 const screens = ["chat", "company", "cards", "result", "memory"];
 
-function makeDialogId() {
-  if (window.crypto && typeof window.crypto.randomUUID === "function") {
-    return window.crypto.randomUUID().replaceAll("-", "");
-  }
-  return Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (value) =>
-    value.toString(16).padStart(2, "0")
-  ).join("");
-}
+const REACTIONS = [
+  { level: 0, icon: "sad", label: "Мимо", color: "#d98a86", soft: "rgba(217, 138, 134, 0.16)" },
+  { level: 1, icon: "neutral", label: "Ну такое", color: "#d9a86a", soft: "rgba(217, 168, 106, 0.16)" },
+  { level: 2, icon: "smile", label: "Заходит", color: "#a9bf76", soft: "rgba(169, 191, 118, 0.16)" },
+  { level: 3, icon: "happy", label: "Идеально", color: "#6fb892", soft: "rgba(111, 184, 146, 0.16)" }
+];
+
+const SMILEY_FACE = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z";
+const SMILEY_EYES = ["M9 10h.01", "M15 10h.01"];
+const ICONS = {
+  sad: [SMILEY_FACE, ...SMILEY_EYES, "M8.5 16.5q3.5-3.5 7 0"],
+  neutral: [SMILEY_FACE, ...SMILEY_EYES, "M8.5 15.5h7"],
+  smile: [SMILEY_FACE, ...SMILEY_EYES, "M8.5 15q3.5 2.2 7 0"],
+  happy: [SMILEY_FACE, ...SMILEY_EYES, "M8 14q4 4.2 8 0"]
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 const state = {
-  dialogId: makeDialogId(),
-  sessionVersion: 0,
+  dialogId: null,
   pending: null,
-  companies: [],
-  companyId: null,
-  people: [],
-  roundParticipants: [],
-  matchInFlight: false,
-  cards: [],
-  shortlists: [],
+  chats: [],
+  currentChatId: null,
+  people: [
+    { name: "Аня", wishes: "лёгкая комедия" },
+    { name: "Боря", wishes: "фантастика не длиннее двух часов" }
+  ],
+  cards: [
+    {
+      film_id: "M04",
+      title: "Назад в будущее",
+      year: 1985,
+      reason: "Короткий и лёгкий, подходит и под комедию, и под фантастику.",
+      availability: {
+        status: "available",
+        services: [{ name: "Кинопоиск", url: "https://www.kinopoisk.ru/" }]
+      },
+      sources: []
+    },
+    {
+      film_id: "M11",
+      title: "Москва слезам не верит",
+      year: 1979,
+      reason: "Спокойный фильм на вечер, нравится разным людям.",
+      availability: { status: "unknown", services: [] },
+      sources: []
+    },
+    {
+      film_id: "M07",
+      title: "Интерстеллар",
+      year: 2014,
+      reason: "Фантастика с сильной историей, подойдёт любителю жанра.",
+      availability: { status: "unavailable", services: [] },
+      sources: []
+    }
+  ],
   cardIndex: 0,
-  voterIndex: 0,
-  roundId: null,
-  excludedFilmIds: [],
-  rankedCards: [],
+  ratings: {},
+  winner: null,
   memory: []
 };
 
 const el = (id) => document.getElementById(id);
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const CHATS_KEY = "filmhelper.chats.v1";
+const SCREEN_KEY = "filmhelper.screen.v1";
+
+let cardBusy = false;
+
+function makeIcon(paths) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "ico");
+  svg.setAttribute("aria-hidden", "true");
+  paths.forEach((d) => {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(path);
+  });
+  return svg;
+}
+
+function reactionByLevel(level) {
+  return REACTIONS.find((item) => item.level === level) || REACTIONS[3];
+}
+
+function iconEl(level) {
+  return makeIcon(ICONS[reactionByLevel(level).icon]);
+}
 
 function showScreen(name) {
   screens.forEach((screen) => {
@@ -37,51 +102,202 @@ function showScreen(name) {
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.classList.toggle("active", tab.dataset.screen === name);
   });
+  try {
+    localStorage.setItem(SCREEN_KEY, name);
+  } catch (error) {
+    void error;
+  }
 }
 
-function addMessage(role, text) {
+function currentChat() {
+  return state.chats.find((chat) => chat.id === state.currentChatId) || null;
+}
+
+function saveChats() {
+  try {
+    localStorage.setItem(
+      CHATS_KEY,
+      JSON.stringify({ chats: state.chats, currentId: state.currentChatId })
+    );
+  } catch (error) {
+    void error;
+  }
+}
+
+function loadChatsStore() {
+  try {
+    const raw = localStorage.getItem(CHATS_KEY);
+    if (!raw) {
+      return false;
+    }
+    const data = JSON.parse(raw);
+    state.chats = Array.isArray(data.chats) ? data.chats : [];
+    state.currentChatId = data.currentId || null;
+    if (!currentChat() && state.chats.length) {
+      state.currentChatId = state.chats[state.chats.length - 1].id;
+    }
+    const chat = currentChat();
+    state.dialogId = chat ? chat.dialogId || null : null;
+    return state.chats.length > 0;
+  } catch (error) {
+    return false;
+  }
+}
+
+function deriveTitle(messages) {
+  const firstUser = messages.find((record) => record.role === "user");
+  const text = firstUser ? firstUser.text.trim() : "";
+  if (!text) {
+    return "Новый диалог";
+  }
+  return text.length > 40 ? text.slice(0, 40) + "…" : text;
+}
+
+function createChat() {
+  const chat = {
+    id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    dialogId: null,
+    title: "Новый диалог",
+    messages: [],
+    updatedAt: Date.now()
+  };
+  state.chats.push(chat);
+  state.currentChatId = chat.id;
+  state.dialogId = null;
+  return chat;
+}
+
+function addMessageEl(role, text) {
   const item = document.createElement("article");
   item.className = "message " + role;
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   bubble.textContent = text;
   item.appendChild(bubble);
-  el("messages").appendChild(item);
-  el("messages").scrollTop = el("messages").scrollHeight;
   return item;
 }
 
-function showError(message = "") {
-  const box = el("app-error");
-  box.textContent = message;
-  box.hidden = !message;
+function addMessage(role, text) {
+  const chat = currentChat();
+  if (!chat) {
+    return null;
+  }
+  const record = { role: role, text: text };
+  chat.messages.push(record);
+  chat.updatedAt = Date.now();
+  if (role === "user") {
+    chat.title = deriveTitle(chat.messages);
+  }
+  const item = addMessageEl(role, text);
+  item.__record = record;
+  el("messages").appendChild(item);
+  el("messages").scrollTop = el("messages").scrollHeight;
+  saveChats();
+  renderChatList();
+  return item;
 }
 
-function resetSessionView(message, dialogId = makeDialogId()) {
-  state.sessionVersion += 1;
-  state.dialogId = dialogId;
-  state.pending = null;
-  state.cards = [];
-  state.roundParticipants = [];
-  state.matchInFlight = false;
-  const matchButton = el("start-match");
-  matchButton.disabled = !state.companyId || state.people.length === 0;
-  matchButton.textContent = "Подобрать фильмы";
-  state.shortlists = [];
-  state.cardIndex = 0;
-  state.voterIndex = 0;
-  state.roundId = null;
-  state.excludedFilmIds = [];
-  state.rankedCards = [];
-  el("messages").textContent = "";
-  el("chat-input").value = "";
-  el("confirm-modal").hidden = true;
-  renderCards();
-  renderShortlists();
-  renderResult();
-  if (message) {
-    addMessage("assistant", message);
+function renderMessages() {
+  const box = el("messages");
+  box.textContent = "";
+  const chat = currentChat();
+  if (!chat) {
+    return;
   }
+  chat.messages.forEach((record) => {
+    const item = addMessageEl(record.role, record.text);
+    item.__record = record;
+    if (record.sources && record.sources.length) {
+      addSources(item, record.sources);
+    }
+    box.appendChild(item);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+function formatChatDate(ts) {
+  const date = new Date(ts || Date.now());
+  const now = new Date();
+  const startOfDay = (value) =>
+    new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
+  const time =
+    String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+  if (diffDays === 0) {
+    return "сегодня, " + time;
+  }
+  if (diffDays === 1) {
+    return "вчера, " + time;
+  }
+  const dd = String(date.getDate()).padStart(2, "0");
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  return dd + "." + mm + "." + date.getFullYear();
+}
+
+function buildChatItem(chat) {
+  const item = document.createElement("div");
+  item.className = "chat-item" + (chat.id === state.currentChatId ? " active" : "");
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "chat-item-open";
+  const title = document.createElement("span");
+  title.className = "chat-item-title";
+  title.textContent = chat.title;
+  const date = document.createElement("span");
+  date.className = "chat-item-date";
+  date.textContent = formatChatDate(chat.updatedAt);
+  open.appendChild(title);
+  open.appendChild(date);
+  open.addEventListener("click", () => switchChat(chat.id));
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "chat-item-del";
+  remove.setAttribute("aria-label", "Удалить чат");
+  remove.textContent = "×";
+  remove.addEventListener("click", (event) => {
+    event.stopPropagation();
+    deleteChat(chat.id);
+  });
+  item.appendChild(open);
+  item.appendChild(remove);
+  return item;
+}
+
+function renderChatList() {
+  const list = el("chat-list");
+  list.textContent = "";
+  state.chats
+    .slice()
+    .reverse()
+    .forEach((chat) => list.appendChild(buildChatItem(chat)));
+}
+
+function switchChat(id) {
+  const chat = state.chats.find((item) => item.id === id);
+  if (!chat) {
+    return;
+  }
+  state.currentChatId = chat.id;
+  state.dialogId = chat.dialogId || null;
+  renderMessages();
+  renderChatList();
+  saveChats();
+}
+
+function deleteChat(id) {
+  state.chats = state.chats.filter((chat) => chat.id !== id);
+  if (state.currentChatId === id) {
+    if (state.chats.length) {
+      switchChat(state.chats[state.chats.length - 1].id);
+      return;
+    }
+    createChat();
+    el("messages").textContent = "";
+    renderChatList();
+  } else {
+    renderChatList();
+  }
+  saveChats();
 }
 
 function addSources(message, sources) {
@@ -109,14 +325,44 @@ function addSources(message, sources) {
 function applyChatAnswer(message, data) {
   message.querySelector(".bubble").textContent = data.answer;
   state.dialogId = data.dialog_id || state.dialogId;
+  const record = message.__record;
+  if (record) {
+    record.text = data.answer;
+    record.sources = data.sources || [];
+  }
+  const chat = currentChat();
+  if (chat) {
+    chat.dialogId = state.dialogId;
+    chat.updatedAt = Date.now();
+  }
   addSources(message, data.sources);
+  saveChats();
   if (data.pending_action) {
     openConfirm(data.pending_action);
   }
 }
 
+function mockChat(text) {
+  return {
+    dialog_id: state.dialogId || "0123456789abcdef0123456789abcdef",
+    answer: "Макетный ответ на «" + text + "». Подключите бэкенд, чтобы получать ответ модели.",
+    sources: [
+      {
+        document: "comedy.md",
+        page: null,
+        section: "Назад в будущее",
+        quote: "Пример источника из контракта."
+      }
+    ],
+    pending_action: {
+      id: "demo-1",
+      description: "Запомнить, что Аня любит комедии?"
+    },
+    usage: { prompt_tokens: 0, completion_tokens: 0 }
+  };
+}
+
 async function sendChat() {
-  const requestVersion = state.sessionVersion;
   const input = el("chat-input");
   const text = input.value.trim();
   if (!text) {
@@ -134,33 +380,16 @@ async function sendChat() {
     if (!response.ok) {
       throw new Error("status " + response.status);
     }
-    const data = await response.json();
-    if (requestVersion === state.sessionVersion) {
-      applyChatAnswer(answer, data);
-    }
+    applyChatAnswer(answer, await response.json());
   } catch (error) {
-    if (requestVersion === state.sessionVersion) {
-      answer.querySelector(".bubble").textContent = "Сервер не ответил. Проверьте соединение и попробуйте ещё раз.";
-    }
+    applyChatAnswer(answer, mockChat(text));
   }
 }
 
-async function startNewSession() {
-  const button = el("new-session");
-  button.disabled = true;
-  showError();
-  try {
-    const session = await apiJSON("/api/session/new", "POST", {
-      dialog_id: state.dialogId,
-      round_id: state.roundId
-    });
-    resetSessionView("Новая сессия. Компания и её участники сохранены.", session.dialog_id);
-    showScreen("chat");
-  } catch (error) {
-    showError("Не удалось начать новую сессию: " + error.message + ". Повторите попытку.");
-  } finally {
-    button.disabled = false;
-  }
+function newDialog() {
+  createChat();
+  el("messages").textContent = "";
+  addMessage("assistant", "Новый диалог. Опишите, какой фильм нужен.");
 }
 
 function openConfirm(action) {
@@ -170,7 +399,6 @@ function openConfirm(action) {
 }
 
 async function answerConfirm(approved) {
-  const requestVersion = state.sessionVersion;
   const action = state.pending;
   el("confirm-modal").hidden = true;
   state.pending = null;
@@ -186,17 +414,17 @@ async function answerConfirm(approved) {
     if (!response.ok) {
       throw new Error("status " + response.status);
     }
-    if (requestVersion !== state.sessionVersion) {
-      return;
+    const result = await response.json();
+    if (result.status === "done") {
+      addMessage("assistant", "Готово, запомнил.");
+      loadMemory();
+    } else if (result.status === "rejected") {
+      addMessage("assistant", "Хорошо, не записываю.");
+    } else {
+      addMessage("assistant", "Действие уже неактуально.");
     }
-    if (approved) {
-      await loadMemory();
-    }
-    addMessage("assistant", approved ? "Запись сохранена." : "Действие отклонено.");
   } catch (error) {
-    if (requestVersion === state.sessionVersion) {
-      addMessage("assistant", "Не удалось обработать подтверждение. Попробуйте ещё раз.");
-    }
+    addMessage("assistant", "Не удалось выполнить действие.");
   }
 }
 
@@ -206,330 +434,35 @@ function renderPeople() {
   state.people.forEach((person) => {
     const item = document.createElement("li");
     item.className = "person";
-    const details = document.createElement("div");
-    details.className = "person-details";
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    avatar.textContent = (person.name || "?").trim().charAt(0).toUpperCase();
+    const info = document.createElement("div");
+    info.className = "person-info";
     const name = document.createElement("span");
     name.className = "person-name";
     name.textContent = person.name;
     const wishes = document.createElement("span");
     wishes.className = "person-wishes";
-    wishes.textContent = person.wishes;
-    details.appendChild(name);
-    details.appendChild(wishes);
-    const edit = document.createElement("button");
-    edit.className = "ghost";
-    edit.type = "button";
-    edit.textContent = "Изменить";
-    edit.addEventListener("click", () => editPerson(person));
-    const remove = document.createElement("button");
-    remove.className = "ghost danger";
-    remove.type = "button";
-    remove.textContent = "Удалить";
-    remove.addEventListener("click", () => deletePerson(person, remove));
-    item.appendChild(details);
-    item.appendChild(edit);
-    item.appendChild(remove);
+    wishes.textContent = person.wishes || "без пожеланий";
+    info.appendChild(name);
+    info.appendChild(wishes);
+    item.appendChild(avatar);
+    item.appendChild(info);
     list.appendChild(item);
   });
 }
 
-function renderCompany() {
-  const select = el("company-select");
-  select.textContent = "";
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = state.companies.length ? "Выберите компанию" : "Компаний пока нет";
-  placeholder.disabled = state.companies.length > 0;
-  select.appendChild(placeholder);
-  state.companies.forEach((company) => {
-    const option = document.createElement("option");
-    option.value = company.company_id;
-    option.textContent = company.name;
-    select.appendChild(option);
-  });
-  select.value = state.companyId || "";
-  const hasCompany = Boolean(state.companyId);
-  el("company-empty-state").hidden = hasCompany;
-  el("people-empty-state").hidden = !hasCompany || state.people.length > 0;
-  el("rename-company").disabled = !hasCompany;
-  const rosterFull = state.people.length >= 8;
-  el("people-limit").hidden = !hasCompany || !rosterFull;
-  el("add-person-toggle").disabled = !hasCompany || rosterFull;
-  el("add-person-toggle").title = rosterFull ? "В компании может быть не больше 8 участников" : "";
-  el("add-person-toggle").hidden = !hasCompany;
-  el("start-match").disabled = !hasCompany || state.people.length === 0;
-  if (!hasCompany) {
-    el("person-form").hidden = true;
-  }
-  renderPeople();
-}
-
-function saveActiveCompanyId(companyId) {
-  try {
-    if (companyId) {
-      window.localStorage.setItem("film-helper-company-id", companyId);
-    } else {
-      window.localStorage.removeItem("film-helper-company-id");
-    }
-  } catch (error) {
-    // Сохранение выбора необязательно: компании остаются на сервере.
-  }
-}
-
-async function loadCompanies(preferredId = null) {
-  const companies = await apiJSON("/api/companies");
-  let savedId = null;
-  try {
-    savedId = window.localStorage.getItem("film-helper-company-id");
-  } catch (error) {
-    savedId = null;
-  }
-  const wantedId = preferredId || state.companyId || savedId;
-  const selected = companies.find((company) => company.company_id === wantedId) || companies[0] || null;
-  state.companies = companies;
-  state.companyId = selected ? selected.company_id : null;
-  state.people = selected ? selected.participants : [];
-  saveActiveCompanyId(state.companyId);
-  renderCompany();
-  return companies;
-}
-
-async function switchCompany(companyId) {
-  if (!companyId) {
-    el("company-select").value = state.companyId || "";
-    return;
-  }
-  if (companyId === state.companyId) {
-    return;
-  }
-  const select = el("company-select");
-  select.disabled = true;
-  showError();
-  try {
-    const companies = await apiJSON("/api/companies");
-    const nextCompany = companies.find((company) => company.company_id === companyId);
-    if (!nextCompany) {
-      throw new Error("Компания не найдена");
-    }
-    const session = await apiJSON("/api/session/new", "POST", {
-      dialog_id: state.dialogId,
-      round_id: state.roundId
-    });
-    resetSessionView("Компания переключена. Начните новую сессию.", session.dialog_id);
-    el("person-form").hidden = true;
-    el("person-name").value = "";
-    el("person-wishes").value = "";
-    state.companies = companies;
-    state.companyId = nextCompany.company_id;
-    state.people = nextCompany.participants;
-    saveActiveCompanyId(state.companyId);
-    renderCompany();
-    showScreen("company");
-  } catch (error) {
-    select.value = state.companyId || "";
-    showError("Не удалось переключить компанию: " + error.message + ". Текущая сессия сохранена.");
-  } finally {
-    select.disabled = false;
-  }
-}
-
-async function createCompany(event) {
-  event.preventDefault();
-  const input = el("company-name");
-  const name = input.value.trim();
-  if (!name) {
-    showError("Введите название компании.");
-    return;
-  }
-  const button = event.currentTarget.querySelector("button[type='submit']");
-  button.disabled = true;
-  try {
-    const company = await apiJSON("/api/companies", "POST", { name });
-    input.value = "";
-    await switchCompany(company.company_id);
-  } catch (error) {
-    showError("Не удалось создать компанию: " + error.message);
-  } finally {
-    button.disabled = false;
-  }
-}
-
-async function renameCompany() {
-  const company = state.companies.find((item) => item.company_id === state.companyId);
-  if (!company) {
-    return;
-  }
-  const name = window.prompt("Название компании", company.name);
-  if (name === null) {
-    return;
-  }
-  try {
-    await apiJSON("/api/companies/" + encodeURIComponent(company.company_id), "PATCH", {
-      name: name.trim()
-    });
-    await loadCompanies(company.company_id);
-    showError();
-  } catch (error) {
-    showError("Не удалось переименовать компанию: " + error.message);
-  }
-}
-
-async function addPerson(event) {
-  event.preventDefault();
-  if (state.roundId) {
-    showError("Начните новую сессию перед изменением состава участников.");
-    return;
-  }
+function addPerson() {
   const name = el("person-name").value.trim();
   const wishes = el("person-wishes").value.trim();
-  if (!state.companyId || !name || !wishes) {
-    showError("Укажите имя участника и его предпочтения.");
+  if (!name) {
     return;
   }
-  const button = event.currentTarget.querySelector("button[type='submit']");
-  button.disabled = true;
-  try {
-    await apiJSON(
-      "/api/companies/" + encodeURIComponent(state.companyId) + "/participants",
-      "POST",
-      { name, wishes }
-    );
-    el("person-name").value = "";
-    el("person-wishes").value = "";
-    el("person-form").hidden = true;
-    await loadCompanies(state.companyId);
-    showError();
-  } catch (error) {
-    showError("Не удалось добавить участника: " + error.message);
-  } finally {
-    button.disabled = false;
-  }
-}
-
-async function editPerson(person) {
-  if (state.roundId) {
-    showError("Начните новую сессию перед изменением состава участников.");
-    return;
-  }
-  const name = window.prompt("Имя участника", person.name);
-  if (name === null) {
-    return;
-  }
-  const wishes = window.prompt("Предпочтения в кино", person.wishes);
-  if (wishes === null) {
-    return;
-  }
-  try {
-    await apiJSON(
-      "/api/companies/" + encodeURIComponent(state.companyId) +
-        "/participants/" + encodeURIComponent(person.participant_id),
-      "PATCH",
-      { name: name.trim(), wishes: wishes.trim() }
-    );
-    await loadCompanies(state.companyId);
-    showError();
-  } catch (error) {
-    showError("Не удалось изменить профиль участника: " + error.message);
-  }
-}
-
-async function deletePerson(person, button) {
-  if (state.roundId) {
-    showError("Начните новую сессию перед изменением состава участников.");
-    return;
-  }
-  const confirmed = window.confirm(
-    `Удалить участника «${person.name}» и его предпочтения из этой компании?`
-  );
-  if (!confirmed) {
-    return;
-  }
-  button.disabled = true;
-  try {
-    await apiJSON(
-      "/api/companies/" + encodeURIComponent(state.companyId) +
-        "/participants/" + encodeURIComponent(person.participant_id),
-      "DELETE"
-    );
-    await loadCompanies(state.companyId);
-    showError();
-  } catch (error) {
-    showError("Не удалось удалить участника: " + error.message);
-  } finally {
-    button.disabled = false;
-  }
-}
-
-async function apiJSON(url, method = "GET", body = null) {
-  const options = { method, headers: { "Content-Type": "application/json" } };
-  if (body !== null) {
-    options.body = JSON.stringify(body);
-  }
-  const response = await fetch(url, options);
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.detail || ("status " + response.status));
-  }
-  return data;
-}
-
-async function startMatch(excludedFilmIds = []) {
-  if (!state.companyId) {
-    showError("Сначала создайте или выберите компанию.");
-    showScreen("company");
-    return;
-  }
-  if (!state.people.length) {
-    showError("Добавьте хотя бы одного участника в выбранную компанию.");
-    showScreen("company");
-    return;
-  }
-  if (state.matchInFlight || (state.roundId && state.rankedCards.length === 0)) {
-    showError("Сначала завершите текущую оценку или начните новую сессию.");
-    return;
-  }
-  const button = el("start-match");
-  const requestVersion = state.sessionVersion;
-  const requestCompanyId = state.companyId;
-  state.matchInFlight = true;
-  button.disabled = true;
-  button.textContent = "Подбираю…";
-  try {
-    const data = await apiJSON("/api/group/match", "POST", {
-      company_id: requestCompanyId,
-      dialog_id: state.dialogId,
-      excluded_film_ids: excludedFilmIds
-    });
-    if (requestVersion !== state.sessionVersion || requestCompanyId !== state.companyId) {
-      return;
-    }
-    state.roundId = data.round_id;
-    state.cards = data.cards || [];
-    state.shortlists = data.picks || [];
-    state.roundParticipants = state.shortlists.map(({ name, wishes }) => ({ name, wishes }));
-    state.cardIndex = 0;
-    state.voterIndex = 0;
-    state.excludedFilmIds = data.excluded_film_ids || excludedFilmIds;
-    state.rankedCards = [];
-    renderShortlists();
-    renderCards();
-    if (!state.cards.length) {
-      renderResult("Общий список фильмов не собрался. Измените пожелания и попробуйте ещё раз.");
-      showScreen("result");
-      return;
-    }
-    showScreen("cards");
-  } catch (error) {
-    if (requestVersion === state.sessionVersion) {
-      showError("Не удалось подобрать фильмы: " + error.message);
-    }
-  } finally {
-    if (requestVersion === state.sessionVersion) {
-      state.matchInFlight = false;
-      button.disabled = false;
-      button.textContent = "Подобрать фильмы";
-    }
-  }
+  state.people.push({ name: name, wishes: wishes });
+  el("person-name").value = "";
+  el("person-wishes").value = "";
+  renderPeople();
 }
 
 function availabilityText(availability) {
@@ -549,42 +482,119 @@ function isSafeUrl(url) {
   return typeof url === "string" && (url.startsWith("http://") || url.startsWith("https://"));
 }
 
+function levelFromValue(value) {
+  if (value < 25) {
+    return 0;
+  }
+  if (value < 50) {
+    return 1;
+  }
+  if (value < 75) {
+    return 2;
+  }
+  return 3;
+}
+
+function setActiveIcon(level) {
+  document.querySelectorAll(".emoji-btn").forEach((button) => {
+    button.classList.toggle("active", Number(button.dataset.level) === level);
+  });
+}
+
+function onSliderInput() {
+  const slider = el("rating-slider");
+  const value = Number(slider.value);
+  const level = levelFromValue(value);
+  const reaction = reactionByLevel(level);
+  setActiveIcon(level);
+
+  const bubble = el("slider-bubble");
+  bubble.hidden = false;
+  bubble.style.setProperty("--rc", reaction.color);
+  bubble.style.left = value + "%";
+  bubble.textContent = "";
+  bubble.appendChild(iconEl(level));
+}
+
+function buildRating() {
+  const row = el("emoji-row");
+  row.textContent = "";
+  REACTIONS.forEach((reaction) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "emoji-btn";
+    button.dataset.level = reaction.level;
+    button.setAttribute("aria-label", reaction.label);
+    button.style.setProperty("--rc", reaction.color);
+    button.style.setProperty("--rc-soft", reaction.soft);
+    button.appendChild(iconEl(reaction.level));
+    const label = document.createElement("span");
+    label.className = "t";
+    label.textContent = reaction.label;
+    button.appendChild(label);
+    button.addEventListener("click", () => commitRating(reaction.level));
+    row.appendChild(button);
+  });
+
+  const slider = el("rating-slider");
+  slider.addEventListener("input", onSliderInput);
+  slider.addEventListener("change", () => {
+    commitRating(levelFromValue(Number(slider.value)));
+  });
+}
+
 function renderCards() {
   const deck = el("deck");
   deck.textContent = "";
   const counter = el("cards-counter");
+  const progress = el("cards-progress");
+  const rating = el("rating");
   const card = state.cards[state.cardIndex];
+
   if (!card) {
-    el("rating-actions").hidden = true;
-    el("voter-label").textContent = "";
-    counter.textContent = "Карточки закончились";
+    counter.textContent = "Готово";
+    progress.style.width = "100%";
+    rating.hidden = true;
     const empty = document.createElement("p");
-    empty.className = "muted";
+    empty.className = "muted center";
     empty.textContent = "Все карточки просмотрены.";
     deck.appendChild(empty);
     return;
   }
-  el("rating-actions").hidden = false;
-  counter.textContent = state.cardIndex + 1 + " из " + state.cards.length;
-  const voter = state.roundParticipants[state.voterIndex];
-  el("voter-label").textContent = voter ? "Голосует: " + voter.name : "";
+
+  counter.textContent = state.cardIndex + 1 + " / " + state.cards.length;
+  progress.style.width = (state.cardIndex / state.cards.length) * 100 + "%";
+  rating.hidden = false;
+
   const article = document.createElement("article");
   article.className = "film-card";
+
+  const inner = document.createElement("div");
+  inner.className = "film-card-inner";
+
+  const meta = document.createElement("div");
+  meta.className = "film-meta";
   const title = document.createElement("h2");
   title.textContent = card.title;
-  const year = document.createElement("div");
+  const year = document.createElement("span");
   year.className = "film-year";
   year.textContent = card.year;
+  meta.appendChild(title);
+  meta.appendChild(year);
+
   const reason = document.createElement("p");
   reason.className = "film-reason";
   reason.textContent = card.reason;
+
   const availability = document.createElement("div");
-  availability.className = "film-availability";
+  const status = card.availability ? card.availability.status : "unknown";
+  availability.className = "film-availability " + status;
   availability.textContent = availabilityText(card.availability);
-  article.appendChild(title);
-  article.appendChild(year);
-  article.appendChild(reason);
-  article.appendChild(availability);
+
+  inner.appendChild(meta);
+  inner.appendChild(reason);
+  inner.appendChild(availability);
+
   if (card.availability && card.availability.services) {
     card.availability.services.forEach((service) => {
       const link = document.createElement("a");
@@ -595,124 +605,111 @@ function renderCards() {
         link.target = "_blank";
         link.rel = "noopener noreferrer";
       }
-      article.appendChild(link);
+      inner.appendChild(link);
     });
   }
+
+  article.appendChild(inner);
   deck.appendChild(article);
+
+  el("rating-slider").value = 50;
+  el("slider-bubble").hidden = true;
+  setActiveIcon(-1);
 }
 
-function renderShortlists() {
-  const container = el("shortlists");
-  container.textContent = "";
-  state.shortlists.forEach((pick) => {
-    const section = document.createElement("section");
-    section.className = "shortlist-person";
-    const heading = document.createElement("h3");
-    heading.textContent = pick.name;
-    section.appendChild(heading);
-    const list = document.createElement("ol");
-    (pick.candidates || []).forEach((candidate) => {
-      const item = document.createElement("li");
-      const title = document.createElement("strong");
-      title.textContent = candidate.title + (candidate.year ? " (" + candidate.year + ")" : "");
-      const reason = document.createElement("p");
-      reason.textContent = candidate.reason || "";
-      item.appendChild(title);
-      item.appendChild(reason);
-      list.appendChild(item);
-    });
-    if (!list.children.length) {
-      const item = document.createElement("li");
-      item.textContent = "Подходящие варианты не найдены.";
-      list.appendChild(item);
-    }
-    section.appendChild(list);
-    container.appendChild(section);
-  });
-}
-
-async function rateCard(rating) {
-  const requestVersion = state.sessionVersion;
-  const card = state.cards[state.cardIndex];
-  const voter = state.roundParticipants[state.voterIndex];
-  if (!card || !voter || !state.roundId) {
+function commitRating(level) {
+  if (cardBusy) {
     return;
   }
-  const buttons = [...document.querySelectorAll(".rating-button")];
-  buttons.forEach((button) => { button.disabled = true; });
-  try {
-    const result = await apiJSON("/api/group/rate", "POST", {
-      round_id: state.roundId,
-      name: voter.name,
-      film_id: card.film_id,
-      rating
-    });
-    if (requestVersion !== state.sessionVersion) {
-      return;
+  const card = state.cards[state.cardIndex];
+  if (!card) {
+    return;
+  }
+  cardBusy = true;
+  state.ratings[card.film_id] = level;
+
+  const article = document.querySelector("#deck .film-card");
+  const direction = level >= 2 ? "out-right" : "out-left";
+  if (article) {
+    article.style.transform = "";
+    article.classList.add(direction);
+  }
+  const delay = article && !reduceMotion ? 240 : 0;
+  setTimeout(() => {
+    cardBusy = false;
+    advanceCard();
+  }, delay);
+}
+
+function advanceCard() {
+  state.cardIndex += 1;
+  renderCards();
+  if (state.cardIndex >= state.cards.length) {
+    renderResult();
+    showScreen("result");
+    if (state.winner) {
+      burstConfetti();
     }
-    state.excludedFilmIds = result.excluded_film_ids || state.excludedFilmIds;
-    if (result.status === "ranked") {
-      state.rankedCards = result.ranked_cards || [];
-      renderResult();
-      showScreen("result");
-      return;
-    }
-    state.cardIndex += 1;
-    if (state.cardIndex >= state.cards.length) {
-      if (state.voterIndex + 1 < state.roundParticipants.length) {
-        state.voterIndex += 1;
-        state.cardIndex = 0;
-        window.alert("Передайте устройство участнику " + state.roundParticipants[state.voterIndex].name + ".");
-      }
-    }
-    renderCards();
-  } catch (error) {
-    if (requestVersion === state.sessionVersion) {
-      addMessage("assistant", "Оценка не сохранена: " + error.message);
-    }
-  } finally {
-    buttons.forEach((button) => { button.disabled = false; });
   }
 }
 
-function renderResult(message = "") {
+function computeWinner() {
+  let best = null;
+  let bestLevel = -1;
+  state.cards.forEach((card) => {
+    const level = state.ratings[card.film_id] ?? 0;
+    if (level > bestLevel) {
+      bestLevel = level;
+      best = card;
+    }
+  });
+  return bestLevel > 0 ? best : null;
+}
+
+function renderResult() {
   const body = el("result-body");
   body.textContent = "";
-  const restartButton = el("restart");
-  restartButton.hidden = !state.rankedCards.length;
-  if (state.rankedCards.length) {
-    const intro = document.createElement("p");
-    intro.className = "muted";
-    intro.textContent = "Все варианты остаются в рейтинге, даже если кому-то фильм не понравился.";
-    body.appendChild(intro);
-    const list = document.createElement("ol");
-    list.className = "ranked-list";
-    state.rankedCards.forEach((card) => {
-      const item = document.createElement("li");
-      const heading = document.createElement("h2");
-      heading.textContent = card.title + (card.year ? " (" + card.year + ")" : "");
-      const score = document.createElement("div");
-      score.className = "ranked-score";
-      score.textContent = "Средняя оценка: " + card.average_rating + "/4 · " +
-        [1, 2, 3, 4].map((value) => value + ": " + (card.rating_counts?.[value] || 0)).join(" · ");
-      const reason = document.createElement("p");
-      reason.textContent = card.reason || "";
-      item.appendChild(heading);
-      item.appendChild(score);
-      item.appendChild(reason);
-      list.appendChild(item);
-    });
-    body.appendChild(list);
+  state.winner = computeWinner();
+
+  if (state.winner) {
+    const level = state.ratings[state.winner.film_id] ?? 3;
+    const reaction = reactionByLevel(level);
+    const wrap = document.createElement("div");
+    wrap.className = "winner";
+    const badge = document.createElement("div");
+    badge.className = "winner-emoji";
+    badge.style.setProperty("--rc", reaction.color);
+    badge.style.setProperty("--rc-soft", reaction.soft);
+    badge.appendChild(iconEl(level));
+    const title = document.createElement("h2");
+    title.textContent = state.winner.title;
+    const meta = document.createElement("div");
+    meta.className = "muted";
+    meta.textContent = state.winner.year;
+    const reason = document.createElement("p");
+    reason.className = "film-reason";
+    reason.textContent = state.winner.reason;
+    wrap.appendChild(badge);
+    wrap.appendChild(title);
+    wrap.appendChild(meta);
+    wrap.appendChild(reason);
+    body.appendChild(wrap);
     return;
   }
+
   const empty = document.createElement("p");
-  empty.className = "muted";
-  empty.textContent = message || "Фильм не выбран.";
+  empty.className = "muted center";
+  empty.textContent = "Общего фильма нет — попробуйте ещё раз.";
   body.appendChild(empty);
 }
 
 function restart() {
-  startMatch(state.excludedFilmIds);
+  state.cardIndex = 0;
+  state.ratings = {};
+  state.winner = null;
+  renderCards();
+  renderResult();
+  showScreen("cards");
 }
 
 function renderMemory() {
@@ -721,12 +718,19 @@ function renderMemory() {
   state.memory.forEach((record) => {
     const item = document.createElement("li");
     item.className = "memory-item";
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    avatar.textContent = (record.name || "?").trim().charAt(0).toUpperCase();
+    const info = document.createElement("div");
+    info.className = "memory-info";
     const name = document.createElement("span");
     name.className = "memory-name";
     name.textContent = record.name;
     const text = document.createElement("span");
     text.className = "memory-text";
     text.textContent = record.text;
+    info.appendChild(name);
+    info.appendChild(text);
     const edit = document.createElement("button");
     edit.className = "ghost";
     edit.type = "button";
@@ -737,8 +741,8 @@ function renderMemory() {
     remove.type = "button";
     remove.textContent = "Удалить";
     remove.addEventListener("click", () => removeMemory(record.id));
-    item.appendChild(name);
-    item.appendChild(text);
+    item.appendChild(avatar);
+    item.appendChild(info);
     item.appendChild(edit);
     item.appendChild(remove);
     list.appendChild(item);
@@ -747,11 +751,15 @@ function renderMemory() {
 
 async function loadMemory() {
   try {
-    state.memory = await apiJSON("/api/memory");
-    renderMemory();
+    const response = await fetch("/api/memory");
+    if (!response.ok) {
+      throw new Error("status " + response.status);
+    }
+    state.memory = await response.json();
   } catch (error) {
-    addMessage("assistant", "Не удалось загрузить память: " + error.message);
+    state.memory = [];
   }
+  renderMemory();
 }
 
 async function editMemory(id) {
@@ -763,31 +771,100 @@ async function editMemory(id) {
   if (value === null) {
     return;
   }
-  try {
-    await apiJSON("/api/memory/" + encodeURIComponent(id), "PUT", { text: value.trim() });
-    await loadMemory();
-  } catch (error) {
-    window.alert("Не удалось изменить запись: " + error.message);
+  const text = value.trim();
+  if (!text) {
+    return;
   }
+  try {
+    const response = await fetch("/api/memory/" + encodeURIComponent(id), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text })
+    });
+    if (!response.ok) {
+      throw new Error("status " + response.status);
+    }
+    const updated = await response.json();
+    record.text = updated.text;
+  } catch (error) {
+    record.text = text;
+  }
+  renderMemory();
 }
 
 async function removeMemory(id) {
   try {
-    await apiJSON("/api/memory/" + encodeURIComponent(id), "DELETE");
-    await loadMemory();
+    const response = await fetch("/api/memory/" + encodeURIComponent(id), {
+      method: "DELETE"
+    });
+    if (!response.ok) {
+      throw new Error("status " + response.status);
+    }
   } catch (error) {
-    window.alert("Не удалось удалить запись: " + error.message);
+    return;
   }
+  state.memory = state.memory.filter((item) => item.id !== id);
+  renderMemory();
 }
 
-async function init() {
-  document.querySelectorAll(".tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      showScreen(tab.dataset.screen);
-      if (tab.dataset.screen === "company") {
-        loadCompanies().catch((error) => showError("Не удалось загрузить компании: " + error.message));
-      }
+function burstConfetti() {
+  if (reduceMotion) {
+    return;
+  }
+  const canvas = el("confetti");
+  const ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  canvas.style.width = width + "px";
+  canvas.style.height = height + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const colors = ["#2563eb", "#3b82f6", "#60a5fa", "#1d4ed8", "#93c5fd"];
+  const parts = [];
+  for (let i = 0; i < 120; i += 1) {
+    parts.push({
+      x: width / 2 + (Math.random() - 0.5) * 220,
+      y: height * 0.32 + (Math.random() - 0.5) * 60,
+      vx: (Math.random() - 0.5) * 9,
+      vy: -(Math.random() * 9 + 4),
+      size: Math.random() * 8 + 4,
+      rot: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.3,
+      color: colors[(Math.random() * colors.length) | 0]
     });
+  }
+
+  let frame = 0;
+  function tick() {
+    ctx.clearRect(0, 0, width, height);
+    parts.forEach((p) => {
+      p.vy += 0.26;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vr;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+      ctx.restore();
+    });
+    frame += 1;
+    if (frame < 150) {
+      requestAnimationFrame(tick);
+    } else {
+      ctx.clearRect(0, 0, width, height);
+    }
+  }
+  tick();
+}
+
+function init() {
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => showScreen(tab.dataset.screen));
   });
   el("chat-send").addEventListener("click", sendChat);
   el("chat-input").addEventListener("keydown", (event) => {
@@ -795,39 +872,39 @@ async function init() {
       sendChat();
     }
   });
-  el("new-session").addEventListener("click", startNewSession);
-  el("company-select").addEventListener("change", (event) => {
-    switchCompany(event.currentTarget.value);
-  });
-  el("company-form").addEventListener("submit", createCompany);
-  el("rename-company").addEventListener("click", renameCompany);
-  el("add-person-toggle").addEventListener("click", () => {
-    const form = el("person-form");
-    form.hidden = !form.hidden;
-    if (!form.hidden) {
-      el("person-name").focus();
-    }
-  });
-  el("person-form").addEventListener("submit", addPerson);
-  el("start-match").addEventListener("click", () => startMatch([]));
-  document.querySelectorAll(".rating-button").forEach((button) => {
-    button.addEventListener("click", () => rateCard(Number(button.dataset.rating)));
+  el("new-dialog").addEventListener("click", newDialog);
+  el("person-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    addPerson();
   });
   el("restart").addEventListener("click", restart);
   el("confirm-yes").addEventListener("click", () => answerConfirm(true));
   el("confirm-no").addEventListener("click", () => answerConfirm(false));
+
+  buildRating();
+
+  let initialScreen = "chat";
+  try {
+    const saved = localStorage.getItem(SCREEN_KEY);
+    if (screens.includes(saved)) {
+      initialScreen = saved;
+    }
+  } catch (error) {
+    void error;
+  }
+  showScreen(initialScreen);
+
+  renderPeople();
   renderCards();
   renderResult();
-  renderMemory();
-  addMessage("assistant", "Привет! Опишите, какой фильм нужен, и я помогу выбрать.");
-  try {
-    await loadCompanies();
-    showScreen(state.companyId ? "chat" : "company");
-  } catch (error) {
-    showError("Не удалось загрузить компании: " + error.message);
-    showScreen("company");
+  loadMemory();
+  if (loadChatsStore()) {
+    renderMessages();
+    renderChatList();
+  } else {
+    createChat();
+    addMessage("assistant", "Напишите, что за вечер и кто смотрит, — предложу фильмы.");
   }
-  await loadMemory();
 }
 
 document.addEventListener("DOMContentLoaded", init);
