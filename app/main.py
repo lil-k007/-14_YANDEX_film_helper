@@ -17,6 +17,7 @@ from app.companies import (
     CompanyStoreError,
     add_participant as add_company_participant,
     create_company,
+    delete_company,
     delete_participant as delete_company_participant,
     list_companies,
     update_company,
@@ -185,6 +186,14 @@ def post_company(request: CompanyNameRequest) -> dict:
 def patch_company(company_id: str, request: CompanyNameRequest) -> dict:
     try:
         return update_company(company_id, request.name)
+    except (ValueError, KeyError, CompanyStoreError) as exc:
+        raise _company_http_error(exc) from exc
+
+
+@app.delete("/api/companies/{company_id}")
+def delete_company_route(company_id: str) -> dict:
+    try:
+        return delete_company(company_id)
     except (ValueError, KeyError, CompanyStoreError) as exc:
         raise _company_http_error(exc) from exc
 

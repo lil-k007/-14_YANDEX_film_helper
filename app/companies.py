@@ -52,6 +52,16 @@ def update_company(company_id: str, name: str) -> dict:
         return company
 
 
+def delete_company(company_id: str) -> dict:
+    """Удаляет компанию вместе с её профилями."""
+    with _lock:
+        companies = _read_unlocked()
+        company = _find_company(companies, company_id)
+        companies.remove(company)
+        _write_unlocked(companies)
+        return company
+
+
 def add_participant(company_id: str, name: str, wishes: str) -> dict:
     """Добавляет профиль участника в выбранную компанию."""
     participant = {

@@ -252,6 +252,7 @@ function renderCompany() {
   el("company-empty-state").hidden = hasCompany;
   el("people-empty-state").hidden = !hasCompany || state.people.length > 0;
   el("rename-company").disabled = !hasCompany;
+  el("delete-company").disabled = !hasCompany;
   const rosterFull = state.people.length >= 8;
   el("people-limit").hidden = !hasCompany || !rosterFull;
   el("add-person-toggle").disabled = !hasCompany || rosterFull;
@@ -371,6 +372,38 @@ async function renameCompany() {
     showError();
   } catch (error) {
     showError("Не удалось переименовать компанию: " + error.message);
+  }
+}
+
+async function deleteCompany() {
+  const company = state.companies.find((item) => item.company_id === state.companyId);
+  if (!company || state.matchInFlight) {
+    return;
+  }
+  if (!window.confirm(`Удалить компанию «${company.name}» и всех её участников? Текущая сессия будет сброшена.`)) {
+    return;
+  }
+  const button = el("delete-company");
+  button.disabled = true;
+  showError();
+  try {
+    const session = await apiJSON("/api/session/new", "POST", {
+      dialog_id: state.dialogId,
+      round_id: state.roundId
+    });
+    resetSessionView("Сессия завершена.", session.dialog_id);
+    await apiJSON("/api/companies/" + encodeURIComponent(company.company_id), "DELETE");
+    state.companies = state.companies.filter((item) => item.company_id !== company.company_id);
+    const next = state.companies[0] || null;
+    state.companyId = next ? next.company_id : null;
+    state.people = next ? next.participants : [];
+    saveActiveCompanyId(state.companyId);
+    renderCompany();
+    showScreen("company");
+  } catch (error) {
+    showError("Не удалось удалить компанию: " + error.message);
+  } finally {
+    button.disabled = !state.companyId;
   }
 }
 
@@ -801,6 +834,7 @@ async function init() {
   });
   el("company-form").addEventListener("submit", createCompany);
   el("rename-company").addEventListener("click", renameCompany);
+  el("delete-company").addEventListener("click", deleteCompany);
   el("add-person-toggle").addEventListener("click", () => {
     const form = el("person-form");
     form.hidden = !form.hidden;

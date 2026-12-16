@@ -456,3 +456,20 @@ def test_session_reset_cancels_a_group_match_already_in_progress(
     assert response.status_code == 409
     rounds_dir = tmp_path / "rounds"
     assert not rounds_dir.exists() or not list(rounds_dir.iterdir())
+
+
+def test_company_api_deletes_only_selected_company(company_file):
+    client = TestClient(main.app)
+    first = companies.create_company("Первая")
+    second = companies.create_company("Вторая")
+    companies.add_participant(first["company_id"], "Аня", "Комедия")
+    other = companies.add_participant(second["company_id"], "Аня", "Драма")
+
+    response = client.delete(f"/api/companies/{first['company_id']}")
+
+    assert response.status_code == 200
+    assert response.json()["company_id"] == first["company_id"]
+    assert client.get("/api/companies").json() == [
+        {**second, "participants": [other]}
+    ]
+    assert client.delete(f"/api/companies/{first['company_id']}").status_code == 404
