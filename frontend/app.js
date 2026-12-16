@@ -527,6 +527,11 @@ async function startMatch(excludedFilmIds = []) {
   state.matchInFlight = true;
   button.disabled = true;
   button.textContent = "Подбираю…";
+  const restartButton = el("restart");
+  restartButton.disabled = true;
+  restartButton.textContent = "Подбираем другие варианты…";
+  el("match-progress").hidden = false;
+  el("result-progress").hidden = false;
   try {
     const data = await apiJSON("/api/group/match", "POST", {
       company_id: requestCompanyId,
@@ -547,7 +552,7 @@ async function startMatch(excludedFilmIds = []) {
     renderShortlists();
     renderCards();
     if (!state.cards.length) {
-      renderResult("Общий список фильмов не собрался. Измените пожелания и попробуйте ещё раз.");
+      renderResult("Новых вариантов не найдено. Начните новую сессию или измените пожелания.");
       showScreen("result");
       return;
     }
@@ -561,21 +566,12 @@ async function startMatch(excludedFilmIds = []) {
       state.matchInFlight = false;
       button.disabled = false;
       button.textContent = "Подобрать фильмы";
+      restartButton.disabled = false;
+      restartButton.textContent = "Найти другие варианты";
+      el("match-progress").hidden = true;
+      el("result-progress").hidden = true;
     }
   }
-}
-
-function availabilityText(availability) {
-  if (!availability) {
-    return "";
-  }
-  if (availability.status === "available") {
-    return "Есть в сервисах";
-  }
-  if (availability.status === "unavailable") {
-    return "Нет в доступных сервисах";
-  }
-  return "Не удалось проверить";
 }
 
 function isSafeUrl(url) {
@@ -611,23 +607,18 @@ function renderCards() {
   const reason = document.createElement("p");
   reason.className = "film-reason";
   reason.textContent = card.reason;
-  const availability = document.createElement("div");
-  availability.className = "film-availability";
-  availability.textContent = availabilityText(card.availability);
   article.appendChild(title);
   article.appendChild(year);
   article.appendChild(reason);
-  article.appendChild(availability);
-  if (card.availability && card.availability.services) {
-    card.availability.services.forEach((service) => {
+  if (card.availability && card.availability.status === "available") {
+    (card.availability.services || []).forEach((service) => {
+      if (!isSafeUrl(service.url)) return;
       const link = document.createElement("a");
       link.className = "service";
-      link.textContent = service.name;
-      if (isSafeUrl(service.url)) {
-        link.href = service.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-      }
+      link.textContent = "Смотреть: " + service.name;
+      link.href = service.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
       article.appendChild(link);
     });
   }
@@ -751,6 +742,12 @@ function restart() {
 function renderMemory() {
   const list = el("memory-list");
   list.textContent = "";
+  if (!state.memory.length) {
+    const empty = document.createElement("li");
+    empty.className = "muted";
+    empty.textContent = "В памяти пока нет сохранённых предпочтений.";
+    list.appendChild(empty);
+  }
   state.memory.forEach((record) => {
     const item = document.createElement("li");
     item.className = "memory-item";
@@ -770,10 +767,16 @@ function renderMemory() {
     remove.type = "button";
     remove.textContent = "Удалить";
     remove.addEventListener("click", () => removeMemory(record.id));
-    item.appendChild(name);
-    item.appendChild(text);
-    item.appendChild(edit);
-    item.appendChild(remove);
+    const details = document.createElement("div");
+    details.className = "memory-details";
+    details.appendChild(name);
+    details.appendChild(text);
+    const actions = document.createElement("div");
+    actions.className = "memory-actions";
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    item.appendChild(details);
+    item.appendChild(actions);
     list.appendChild(item);
   });
 }
@@ -814,6 +817,11 @@ async function removeMemory(id) {
 }
 
 async function init() {
+  const resultProgress = el("match-progress").cloneNode(true);
+  resultProgress.id = "result-progress";
+  resultProgress.querySelector("linearGradient").id = "result-gear-color";
+  resultProgress.querySelector("path").setAttribute("fill", "url(#result-gear-color)");
+  el("restart").after(resultProgress);
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       showScreen(tab.dataset.screen);

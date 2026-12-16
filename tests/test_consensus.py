@@ -90,7 +90,8 @@ def test_second_agent_selects_ordered_top_five_from_shortlists_only():
     assert [card["film_id"] for card in cards] == ["M16", "M13", "M19"]
     assert cards[1]["title"] == "Достать ножи"
     assert len(cards[1]["sources"]) == 1
-    assert "Аня" in cards[1]["reason"] and "Борис" in cards[1]["reason"]
+    assert "Аня" in cards[1]["reason"]
+    assert "Сыщик расследует" in cards[1]["reason"]
     assert fake.calls[0]["tools"][0]["function"]["name"] == "submit_consensus"
     prompt_data = json.loads(fake.calls[0]["messages"][1]["content"])
     assert len(prompt_data["participants"]) == 2
@@ -201,3 +202,23 @@ def test_consensus_rejects_invalid_round_id():
 
     with pytest.raises(ValueError):
         build_cards("../escape", [], directory=None)
+
+
+def test_consensus_fallback_before_picks_are_saved(tmp_path, monkeypatch):
+    monkeypatch.setattr(picker, "ROUNDS_DIR", tmp_path)
+    fake = FakeCompletions(selection(["M99"]))
+
+    cards = consensus.choose_top_cards("c" * 32, shortlists(), as_client(fake))
+
+    assert cards
+    assert {card["film_id"] for card in cards} <= {"M13", "M19", "M16"}
+    assert not list(tmp_path.iterdir())
+
+
+def test_local_picks_respect_exclusions_and_explain_genre():
+    picks = consensus.local_picks(
+        [{"name": "Аня", "wishes": "ужасы"}], {"M01"}
+    )
+    assert picks[0]["film_id"] == "M05"
+    assert "ужасы" in picks[0]["reason"]
+    assert all(c["film_id"] != "M01" for c in picks[0]["candidates"])

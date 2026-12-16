@@ -52,3 +52,13 @@ def test_clear_pending_actions_removes_only_the_selected_dialog(
     remaining = json.loads(actions_path.read_text(encoding="utf-8"))
     assert current["id"] not in remaining
     assert set(remaining) == {other["id"], legacy["id"]}
+
+
+def test_simple_memory_command_format():
+    from app.main import MEMORY_REQUEST_RE
+
+    for command in ("Запомни: Аня - любит комедии", "запомни: Аня — любит комедии"):
+        match = MEMORY_REQUEST_RE.fullmatch(command)
+        assert match is not None
+        assert match["name"].strip() == "Аня"
+        assert match["text"].strip() == "любит комедии"

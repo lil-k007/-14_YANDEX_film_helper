@@ -556,3 +556,34 @@ button:disabled {
     padding: 10px;
   }
 }
+
+
+.match-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  margin-top: 16px;
+  padding: 10px 16px;
+  color: var(--ink);
+  background: linear-gradient(120deg, #f0edff, #f8f7ff);
+  border: 1px solid #dcd6ff;
+  border-radius: 14px;
+}
+
+.match-gear {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  filter: drop-shadow(0 2px 3px #5145c944);
+  animation: match-spin 2.4s linear infinite;
+}
+
+.match-progress[hidden] { display: none; }
+@keyframes match-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .match-gear { animation: none; }
+}
+.memory-item { flex-wrap: wrap; justify-content: space-between; }
+.memory-details { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.memory-actions { display: flex; gap: 8px; flex-wrap: wrap; }

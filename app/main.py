@@ -2,6 +2,7 @@
 
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -25,10 +26,11 @@ from app.companies import (
 )
 from app.config import build_client
 from app.confirmations import clear_pending_actions, create_action
-from app.consensus import choose_top_cards
+from app.consensus import choose_top_cards, local_picks, build_cards, _explain_film
 from app.films_data import FILMS
 from app.guardrails import contains_suspicious_instructions
 from app.llm import LoggingCompletions
+from app.logger import log_event
 from app.parser import as_client
 from app.picker import (
     default_search,
@@ -50,7 +52,7 @@ _session_versions: dict[str, int] = {}
 _session_rounds: dict[str, set[str]] = {}
 _closed_dialogs: set[str] = set()
 MEMORY_REQUEST_RE = re.compile(
-    r"^\s*запомни\s*:\s*(?P<name>[^—:]{1,40})\s*[—:]\s*(?P<text>.{1,500})\s*$",
+    r"^\s*запомни\s*:\s*(?P<name>[^—:]{1,40}?)\s*(?:\s-\s|[—–:])\s*(?P<text>.{1,500})\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -269,7 +271,7 @@ def chat(request: ChatRequest) -> ChatResponse:
         if not name or not text:
             return ChatResponse(
                 dialog_id=dialog_id,
-                answer="Формат записи: «Запомни: имя — предпочтение».",
+                answer="Формат записи: «Запомни: имя - инфо».",
                 usage={"prompt_tokens": 0, "completion_tokens": 0},
             )
         if contains_suspicious_instructions(text):
@@ -326,6 +328,7 @@ def chat(request: ChatRequest) -> ChatResponse:
 @app.post("/api/group/match")
 def group_match(request: MatchRequest) -> MatchResponse:
     """Подборщик, Согласователь и проверка доступности для группы."""
+    started = time.monotonic()
     try:
         company = next(
             (item for item in list_companies() if item["company_id"] == request.company_id),
@@ -346,6 +349,11 @@ def group_match(request: MatchRequest) -> MatchResponse:
     known_ids = {film["id"] for film in FILMS}
     if any(film_id not in known_ids for film_id in request.excluded_film_ids):
         raise HTTPException(status_code=422, detail="Неизвестный film_id в excluded_film_ids")
+    if not known_ids.difference(request.excluded_film_ids):
+        raise HTTPException(
+            status_code=409,
+            detail="В каталоге закончились новые фильмы. Начните новую сессию.",
+        )
     dialog_id = request.dialog_id or uuid4().hex
     round_id = uuid4().hex
     with _session_lock:
@@ -353,35 +361,39 @@ def group_match(request: MatchRequest) -> MatchResponse:
             raise HTTPException(status_code=409, detail="Сессия уже завершена")
         session_version = _session_versions.get(dialog_id, 0)
         _session_rounds.setdefault(dialog_id, set()).add(round_id)
+    excluded = set(request.excluded_film_ids)
+    picker_completions = consensus_completions = None
     try:
         client = build_client()
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    picker_completions = LoggingCompletions(
-        client.chat.completions, agent="picker", dialog_id=dialog_id
-    )
-    try:
-        picks = pick_for_group(
-            participants,
-            as_client(picker_completions),
-            search=default_search(),
-            dialog_id=dialog_id,
-            excluded_film_ids=set(request.excluded_film_ids),
+        picker_completions = LoggingCompletions(
+            client.chat.completions, agent="picker", dialog_id=dialog_id
         )
-    except (OpenAIError, ValueError, RuntimeError) as exc:
-        raise HTTPException(
-            status_code=503, detail="Подбор сейчас недоступен, попробуйте позже"
-        ) from exc
-    consensus_completions = LoggingCompletions(
-        client.chat.completions, agent="consensus", dialog_id=dialog_id
-    )
-    cards = choose_top_cards(
-        round_id,
-        picks,
-        as_client(consensus_completions),
-        excluded_film_ids=set(request.excluded_film_ids),
-        dialog_id=dialog_id,
-    )
+        picks = pick_for_group(
+            participants, as_client(picker_completions), search=default_search(),
+            dialog_id=dialog_id, excluded_film_ids=excluded,
+        )
+        consensus_completions = LoggingCompletions(
+            client.chat.completions, agent="consensus", dialog_id=dialog_id
+        )
+        cards = choose_top_cards(
+            round_id, picks, as_client(consensus_completions),
+            excluded_film_ids=excluded, dialog_id=dialog_id,
+        )
+        if not cards:
+            raise ValueError("Модель не вернула подходящих кандидатов")
+    except (OpenAIError, ValueError, RuntimeError, OSError):
+        picks = local_picks(participants, excluded)
+        rows = [{"film_id": p["film_id"],
+                 "candidate_ids": [c["film_id"] for c in p["candidates"]]} for p in picks]
+        cards = build_cards(round_id, picks, excluded_film_ids=excluded, rows=rows)
+    catalog = {film["id"]: film for film in FILMS}
+    for pick in picks:
+        for candidate in pick["candidates"]:
+            film = catalog.get(candidate["film_id"])
+            if film:
+                candidate["reason"] = _explain_film(film, [pick])
+        if pick["candidates"]:
+            pick["reason"] = pick["candidates"][0]["reason"]
     cards = check_cards_availability(cards)
     with _session_lock:
         if _session_versions.get(dialog_id, 0) != session_version or dialog_id in _closed_dialogs:
@@ -394,14 +406,17 @@ def group_match(request: MatchRequest) -> MatchResponse:
             excluded_film_ids=request.excluded_film_ids,
             company_id=request.company_id,
         )
+    log_event("match_completed", dialog_id=dialog_id, round_id=round_id,
+              seconds=round(time.monotonic() - started, 2))
     return MatchResponse(
         dialog_id=dialog_id,
         round_id=round_id,
         picks=picks,
         cards=cards,
         usage={
-            name: picker_completions.usage[name] + consensus_completions.usage[name]
-            for name in picker_completions.usage
+            name: (picker_completions.usage[name] if picker_completions else 0) +
+            (consensus_completions.usage[name] if consensus_completions else 0)
+            for name in ("prompt_tokens", "completion_tokens")
         },
         excluded_film_ids=request.excluded_film_ids,
     )

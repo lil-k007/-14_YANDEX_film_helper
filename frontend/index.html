@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Film Helper</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261216-gear">
 </head>
 <body>
   <header class="topbar">
@@ -27,7 +27,7 @@
       </div>
       <div class="messages" id="messages"></div>
       <div class="composer">
-        <input id="chat-input" type="text" placeholder="Посоветуй комедию или: Запомни: Аня — любит комедии" autocomplete="off">
+        <input id="chat-input" type="text" placeholder="Посоветуй комедию или: Запомни: Аня - любит комедии" autocomplete="off">
         <button class="primary" type="button" id="chat-send">Отправить</button>
       </div>
     </section>
@@ -60,6 +60,16 @@
         <button class="primary" type="submit">Сохранить участника</button>
       </form>
       <button class="primary" type="button" id="start-match" disabled>Подобрать фильмы</button>
+      <div id="match-progress" class="match-progress" role="status" hidden>
+        <svg class="match-gear" viewBox="0 0 52 52" aria-hidden="true">
+          <defs><linearGradient id="gear-color" x2="1" y2="1">
+            <stop stop-color="#8175ff"/><stop offset="1" stop-color="#4438d4"/>
+          </linearGradient></defs>
+          <path d="M44.00,26.00 L48.90,28.16 L47.68,33.68 L42.25,33.75 L41.59,35.00 L44.75,39.32 L40.94,43.49 L36.20,40.83 L35.00,41.59 L35.57,46.91 L30.19,48.61 L27.41,43.94 L26.00,44.00 L23.84,48.90 L18.32,47.68 L18.25,42.25 L17.00,41.59 L12.68,44.75 L8.51,40.94 L11.17,36.20 L10.41,35.00 L5.09,35.57 L3.39,30.19 L8.06,27.41 L8.00,26.00 L3.10,23.84 L4.32,18.32 L9.75,18.25 L10.41,17.00 L7.25,12.68 L11.06,8.51 L15.80,11.17 L17.00,10.41 L16.43,5.09 L21.81,3.39 L24.59,8.06 L26.00,8.00 L28.16,3.10 L33.68,4.32 L33.75,9.75 L35.00,10.41 L39.32,7.25 L43.49,11.06 L40.83,15.80 L41.59,17.00 L46.91,16.43 L48.61,21.81 L43.94,24.59 Z M26 17 a9 9 0 1 0 0 18 a9 9 0 1 0 0 -18 Z"
+            fill="url(#gear-color)" fill-rule="evenodd"/>
+        </svg>
+        <span>Подбираем фильмы для компании…</span>
+      </div>
     </section>
 
     <section class="screen" id="screen-cards" hidden>
@@ -108,6 +118,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261216-company-delete"></script>
+  <script src="app.js?v=20261216-gear"></script>
 </body>
 </html>

@@ -90,9 +90,11 @@ def build_cards(
     excluded_film_ids: set[str] | None = None,
     top_k: int = 5,
     directory: Path | None = None,
+    rows: list[dict] | None = None,
 ) -> list[dict]:
     """Собирает общий топ по поддержке участников и выбору Подборщика."""
-    rows = read_picks(round_id, directory)
+    if rows is None:
+        rows = read_picks(round_id, directory)
     excluded = excluded_film_ids or set()
     support: Counter[str] = Counter()
     scores: defaultdict[str, float] = defaultdict(float)
@@ -135,10 +137,7 @@ def build_cards(
                 "film_id": film_id,
                 "title": film["title"],
                 "year": film["year"],
-                "reason": (
-                    f"Есть в рекомендациях для {support[film_id]} из {len(rows)} "
-                    f"участников; Подборщик выбрал фильм для {selected[film_id]}."
-                ),
+                "reason": _explain_film(film, picks),
                 "availability": {
                     "status": "unknown",
                     "services": [],
@@ -158,6 +157,47 @@ def _candidate_pool(picks: list[dict], excluded: set[str]) -> dict[str, dict]:
             if film_id in FILMS_BY_ID and film_id not in excluded:
                 pool.setdefault(film_id, FILMS_BY_ID[film_id])
     return pool
+
+
+def _explain_film(film: dict, picks: list[dict]) -> str:
+    """Объясняет совпадения по жанрам и опирается на описание каталога."""
+    stems = {
+        "фантастика": "фантаст", "комедия": "комед", "драма": "драм",
+        "мультфильм": "мульт", "ужасы": "ужас", "детектив": "детектив",
+        "триллер": "триллер", "боевик": "боевик", "фэнтези": "фэнтези",
+        "мелодрама": "мелодрам", "семейный": "семейн", "криминал": "криминал",
+    }
+    matches = []
+    for pick in picks:
+        wishes = pick["wishes"].casefold().replace("ё", "е")
+        genres = [g for g in film["genres"] if stems.get(g, g) in wishes]
+        if genres:
+            matches.append(f"{pick['name']} — {', '.join(genres)}")
+    suffix = " Совпадения по жанру: " + "; ".join(matches) + "." if matches else ""
+    return film["description"] + suffix
+
+
+def local_picks(participants: list[dict], excluded: set[str]) -> list[dict]:
+    """Резервный подбор по каталогу при недоступности модели."""
+    result = []
+    for person in participants:
+        words = person["wishes"].casefold().replace("ё", "е")
+        films = [f for f in FILMS if f["id"] not in excluded]
+        def score(film):
+            explanation = _explain_film(film, [person])
+            return ("Совпадения по жанру:" in explanation, film["title"].casefold() in words)
+        films.sort(key=score, reverse=True)
+        candidates = [
+            {"film_id": f["id"], "title": f["title"], "year": f["year"],
+             "reason": _explain_film(f, [person]), "sources": []}
+            for f in films[:4]
+        ]
+        first = candidates[0] if candidates else {}
+        result.append({**person, "film_id": first.get("film_id"),
+                       "title": first.get("title"), "year": first.get("year"),
+                       "reason": first.get("reason", "Каталог исчерпан"),
+                       "sources": [], "candidates": candidates})
+    return result
 
 
 def _consensus_cards(film_ids: list[str], picks: list[dict]) -> list[dict]:
@@ -187,10 +227,8 @@ def _consensus_cards(film_ids: list[str], picks: list[dict]) -> list[dict]:
                         source_keys.add(key)
                         sources.append(source)
         supported_by = list(dict.fromkeys(names))
-        reason = (
-            f"Есть в списках: {', '.join(supported_by)}. "
-            + "; ".join(reasons[:2])
-        ).strip()
+        audience = f"Подходит для: {', '.join(supported_by)}." if supported_by else ""
+        reason = _explain_film(film, [p for p in picks if p["name"] in supported_by])
         cards.append(
             {
                 "film_id": film_id,
@@ -294,4 +332,11 @@ def choose_top_cards(
             picks,
             excluded_film_ids=excluded,
             top_k=5,
+            rows=[
+                {
+                    "film_id": pick.get("film_id"),
+                    "candidate_ids": [c["film_id"] for c in pick.get("candidates", [])],
+                }
+                for pick in picks
+            ],
         )
