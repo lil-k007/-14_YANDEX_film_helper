@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Film Helper</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Film Helper</div>
+    <nav class="tabs" id="tabs">
+      <button class="tab" type="button" data-screen="chat">Чат</button>
+      <button class="tab" type="button" data-screen="company">Компания</button>
+      <button class="tab" type="button" data-screen="cards">Карточки</button>
+      <button class="tab" type="button" data-screen="result">Итог</button>
+      <button class="tab" type="button" data-screen="memory">Память</button>
+    </nav>
+    <button class="ghost" type="button" id="new-session">Начать новую сессию</button>
+  </header>
+
+  <main>
+    <p class="app-error" id="app-error" role="alert" hidden></p>
+    <section class="screen" id="screen-chat">
+      <div class="screen-head">
+        <h1>Чат</h1>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="composer">
+        <input id="chat-input" type="text" placeholder="Посоветуй комедию или: Запомни: Аня — любит комедии" autocomplete="off">
+        <button class="primary" type="button" id="chat-send">Отправить</button>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-company" hidden>
+      <div class="screen-head">
+        <h1>Компании</h1>
+      </div>
+      <label class="field-label" for="company-select">Активная компания</label>
+      <select id="company-select" aria-label="Активная компания"></select>
+      <form class="row" id="company-form">
+        <input id="company-name" type="text" placeholder="Название новой компании" maxlength="100" required>
+        <button class="primary" type="submit">Создать компанию</button>
+      </form>
+      <div class="company-tools">
+        <p class="muted" id="company-empty-state" hidden>Создайте компанию, чтобы добавить участников.</p>
+        <button class="ghost" type="button" id="rename-company" disabled>Переименовать компанию</button>
+        <button class="ghost danger" type="button" id="delete-company" disabled>Удалить компанию</button>
+      </div>
+      <div class="screen-head participant-head">
+        <h2>Участники</h2>
+        <button class="primary add-person" type="button" id="add-person-toggle" disabled>+ Добавить</button>
+      </div>
+      <p class="muted" id="people-empty-state" hidden>Пока участников нет. Нажмите «+ Добавить».</p>
+      <p class="muted" id="people-limit" hidden>В компании может быть не больше 8 участников.</p>
+      <ul class="people" id="people"></ul>
+      <form class="row" id="person-form" hidden>
+        <input id="person-name" type="text" placeholder="Имя" maxlength="40" autocomplete="off" required>
+        <input id="person-wishes" type="text" placeholder="Предпочтения в кино" maxlength="500" autocomplete="off" required>
+        <button class="primary" type="submit">Сохранить участника</button>
+      </form>
+      <button class="primary" type="button" id="start-match" disabled>Подобрать фильмы</button>
+    </section>
+
+    <section class="screen" id="screen-cards" hidden>
+      <div class="screen-head">
+        <h1>Карточки</h1>
+        <span class="counter" id="cards-counter"></span>
+      </div>
+      <p class="muted" id="voter-label"></p>
+      <details class="shortlists" id="shortlists-details">
+        <summary>Персональные списки участников</summary>
+        <div id="shortlists"></div>
+      </details>
+      <div class="deck" id="deck"></div>
+      <div class="rating-actions" id="rating-actions" aria-label="Оценка фильма">
+        <button class="rating-button rating-bad" type="button" data-rating="1" aria-label="Плохо">😞<span>Плохо</span></button>
+        <button class="rating-button rating-ok" type="button" data-rating="2" aria-label="Нормально">😐<span>Нормально</span></button>
+        <button class="rating-button rating-good" type="button" data-rating="3" aria-label="Хорошо">🙂<span>Хорошо</span></button>
+        <button class="rating-button rating-great" type="button" data-rating="4" aria-label="Отлично">🤩<span>Отлично</span></button>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-result" hidden>
+      <div class="screen-head">
+        <h1>Итог</h1>
+      </div>
+      <div id="result-body"></div>
+      <button class="ghost" type="button" id="restart">Найти другие варианты</button>
+    </section>
+
+    <section class="screen" id="screen-memory" hidden>
+      <div class="screen-head">
+        <h1>Память</h1>
+      </div>
+      <ul class="memory" id="memory-list"></ul>
+    </section>
+  </main>
+
+  <div class="modal" id="confirm-modal" hidden>
+    <div class="modal-card">
+      <h2>Подтверждение</h2>
+      <p id="confirm-text"></p>
+      <div class="modal-actions">
+        <button class="reject" type="button" id="confirm-no">Нет</button>
+        <button class="accept" type="button" id="confirm-yes">Да</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
