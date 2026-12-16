@@ -141,7 +141,7 @@ def test_yandex_request_format(monkeypatch):
         assert request.full_url == rag.EMBED_URL
         assert request.get_header("Authorization") == "Api-Key fake-test-key"
         assert json.loads(request.data) == {
-            "modelUri": "emb://test-folder/text-embeddings-v2-query/",
+            "modelUri": "emb://test-folder/text-embeddings-v2-query/latest",
             "text": "машина времени",
         }
         return BytesIO(b'{"embedding": ["3", "4"]}')

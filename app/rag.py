@@ -184,7 +184,7 @@ class YandexEmbedder:
         request = Request(
             EMBED_URL,
             data=json.dumps(
-                {"modelUri": f"emb://{self.folder_id}/{model}/", "text": text}
+                {"modelUri": f"emb://{self.folder_id}/{model}/latest", "text": text}
             ).encode("utf-8"),
             headers={
                 "Authorization": f"Api-Key {self.api_key}",
