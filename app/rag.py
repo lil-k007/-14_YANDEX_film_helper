@@ -99,7 +99,7 @@ def _read_fragments() -> list[dict]:
     for path in sorted(DOCS_DIR.glob("*.md")):
         film_id = path.stem if path.stem in FILMS_BY_ID else None
         for section, text in _read_sections(path):
-            if contains_suspicious_instructions(f"{path.name}\n{section}\n{text}"):
+            if not _safe_text(path.name, section, text):
                 continue
             for quote in _split_text(text):
                 fragment = {
@@ -114,10 +114,41 @@ def _read_fragments() -> list[dict]:
     return fragments
 
 
+def _safe_text(document: str, section: str, text: str) -> bool:
+    content = _normalize(f"{document}\n{section}\n{text}")
+    return not contains_suspicious_instructions(content)
+
+
 def _safe(fragment: dict) -> bool:
-    return not contains_suspicious_instructions(
-        f"{fragment['document']}\n{fragment['section']}\n{fragment['quote']}"
+    for key in ("document", "section", "quote"):
+        if not isinstance(fragment[key], str) or not fragment[key].strip():
+            return False
+    film_id = fragment["film_id"]
+    if film_id is not None and (
+        film_id not in FILMS_BY_ID or fragment["document"] != f"{film_id}.md"
+    ):
+        return False
+    return _safe_text(fragment["document"], fragment["section"], fragment["quote"])
+
+
+def _section_links(film_id: str | None) -> dict[str, str]:
+    """Читаем ссылки отдельно, чтобы не пересобирать индекс."""
+    if film_id not in FILMS_BY_ID:
+        return {}
+    try:
+        text = (DOCS_DIR / f"{film_id}.md").read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return {}
+    header = text.partition("\n## ")[0].partition("Разделы в источнике:")[2]
+    links = re.findall(
+        r"\[([^\]\n]+)\]\(https://ru\.wikipedia\.org/w/index\.php\?title=[^&\s]+"
+        r"&oldid=([0-9]+)(#[A-Za-z0-9_%.-]+)?\)",
+        header,
     )
+    return {
+        section: f"https://ru.wikipedia.org/w/index.php?oldid={revision}{anchor}"
+        for section, revision, anchor in links
+    }
 
 
 def _title_match(query: str, fragment: dict) -> bool:
@@ -250,4 +281,12 @@ def search(query: str, top_k: int = 5) -> list[dict]:
         raise ValueError("RAG_MODE должен быть lexical или yandex")
 
     matches.sort(key=lambda hit: hit[0], reverse=True)
-    return [fragment for _, fragment in matches[:top_k]]
+    results = []
+    links = {}
+    for _, fragment in matches[:top_k]:
+        film_id = fragment["film_id"]
+        if film_id not in links:
+            links[film_id] = _section_links(film_id)
+        url = links[film_id].get(fragment["section"])
+        results.append({**fragment, "url": url})
+    return results
